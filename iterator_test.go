@@ -6,17 +6,16 @@ import (
 	"sync"
 	"testing"
 
-	corestore "cosmossdk.io/core/store"
+	log "cosmossdk.io/log"
+	dbm "github.com/cosmos/cosmos-db"
 	"github.com/stretchr/testify/require"
-
-	dbm "github.com/cosmos/iavl/db"
 )
 
 func TestIterator_NewIterator_NilTree_Failure(t *testing.T) {
 	start, end := []byte{'a'}, []byte{'c'}
 	ascending := true
 
-	performTest := func(t *testing.T, itr corestore.Iterator) {
+	performTest := func(t *testing.T, itr dbm.Iterator) {
 		require.NotNil(t, itr)
 		require.False(t, itr.Valid())
 		actualsStart, actualEnd := itr.Domain()
@@ -48,7 +47,7 @@ func TestUnsavedFastIterator_NewIterator_NilAdditions_Failure(t *testing.T) {
 	start, end := []byte{'a'}, []byte{'c'}
 	ascending := true
 
-	performTest := func(t *testing.T, itr corestore.Iterator) {
+	performTest := func(t *testing.T, itr dbm.Iterator) {
 		require.NotNil(t, itr)
 		require.False(t, itr.Valid())
 		actualsStart, actualEnd := itr.Domain()
@@ -58,14 +57,14 @@ func TestUnsavedFastIterator_NewIterator_NilAdditions_Failure(t *testing.T) {
 	}
 
 	t.Run("Nil additions given", func(t *testing.T) {
-		tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+		tree := NewMutableTree(dbm.NewMemDB(), 0, false, log.NewNopLogger())
 		itr := NewUnsavedFastIterator(start, end, ascending, tree.ndb, nil, tree.unsavedFastNodeRemovals)
 		performTest(t, itr)
 		require.ErrorIs(t, errUnsavedFastIteratorNilAdditionsGiven, itr.Error())
 	})
 
 	t.Run("Nil removals given", func(t *testing.T) {
-		tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+		tree := NewMutableTree(dbm.NewMemDB(), 0, false, log.NewNopLogger())
 		itr := NewUnsavedFastIterator(start, end, ascending, tree.ndb, tree.unsavedFastNodeAdditions, nil)
 		performTest(t, itr)
 		require.ErrorIs(t, errUnsavedFastIteratorNilRemovalsGiven, itr.Error())
@@ -78,7 +77,7 @@ func TestUnsavedFastIterator_NewIterator_NilAdditions_Failure(t *testing.T) {
 	})
 
 	t.Run("Additions and removals are nil", func(t *testing.T) {
-		tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+		tree := NewMutableTree(dbm.NewMemDB(), 0, false, log.NewNopLogger())
 		itr := NewUnsavedFastIterator(start, end, ascending, tree.ndb, nil, nil)
 		performTest(t, itr)
 		require.ErrorIs(t, errUnsavedFastIteratorNilAdditionsGiven, itr.Error())
@@ -94,7 +93,7 @@ func TestIterator_Empty_Invalid(t *testing.T) {
 		ascending:      true,
 	}
 
-	performTest := func(t *testing.T, itr corestore.Iterator, mirror [][]string) {
+	performTest := func(t *testing.T, itr dbm.Iterator, mirror [][]string) {
 		require.Equal(t, 0, len(mirror))
 		require.False(t, itr.Valid())
 	}
@@ -182,7 +181,7 @@ func TestIterator_WithDelete_Full_Ascending_Success(t *testing.T) {
 	err = tree.DeleteVersionsTo(1)
 	require.NoError(t, err)
 
-	_, latestVersion, err := tree.ndb.getLatestVersion()
+	latestVersion, err := tree.ndb.getLatestVersion()
 	require.NoError(t, err)
 	immutableTree, err := tree.GetImmutable(latestVersion)
 	require.NoError(t, err)
@@ -217,7 +216,7 @@ func TestIterator_WithDelete_Full_Ascending_Success(t *testing.T) {
 }
 
 func iteratorSuccessTest(t *testing.T, config *iteratorTestConfig) {
-	performTest := func(t *testing.T, itr corestore.Iterator, mirror [][]string) {
+	performTest := func(t *testing.T, itr dbm.Iterator, mirror [][]string) {
 		actualStart, actualEnd := itr.Domain()
 		require.Equal(t, config.startIterate, actualStart)
 		require.Equal(t, config.endIterate, actualEnd)
@@ -246,14 +245,14 @@ func iteratorSuccessTest(t *testing.T, config *iteratorTestConfig) {
 	})
 }
 
-func setupIteratorAndMirror(t *testing.T, config *iteratorTestConfig) (corestore.Iterator, [][]string) {
-	tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+func setupIteratorAndMirror(t *testing.T, config *iteratorTestConfig) (dbm.Iterator, [][]string) {
+	tree := NewMutableTree(dbm.NewMemDB(), 0, false, log.NewNopLogger())
 
 	mirror := setupMirrorForIterator(t, config, tree)
 	_, _, err := tree.SaveVersion()
 	require.NoError(t, err)
 
-	_, latestVersion, err := tree.ndb.getLatestVersion()
+	latestVersion, err := tree.ndb.getLatestVersion()
 	require.NoError(t, err)
 	immutableTree, err := tree.GetImmutable(latestVersion)
 	require.NoError(t, err)
@@ -262,8 +261,8 @@ func setupIteratorAndMirror(t *testing.T, config *iteratorTestConfig) (corestore
 	return itr, mirror
 }
 
-func setupFastIteratorAndMirror(t *testing.T, config *iteratorTestConfig) (corestore.Iterator, [][]string) {
-	tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+func setupFastIteratorAndMirror(t *testing.T, config *iteratorTestConfig) (dbm.Iterator, [][]string) {
+	tree := NewMutableTree(dbm.NewMemDB(), 0, false, log.NewNopLogger())
 
 	mirror := setupMirrorForIterator(t, config, tree)
 	_, _, err := tree.SaveVersion()
@@ -273,8 +272,8 @@ func setupFastIteratorAndMirror(t *testing.T, config *iteratorTestConfig) (cores
 	return itr, mirror
 }
 
-func setupUnsavedFastIterator(t *testing.T, config *iteratorTestConfig) (corestore.Iterator, [][]string) {
-	tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+func setupUnsavedFastIterator(t *testing.T, config *iteratorTestConfig) (dbm.Iterator, [][]string) {
+	tree := NewMutableTree(dbm.NewMemDB(), 0, false, log.NewNopLogger())
 
 	// For unsaved fast iterator, we would like to test the state where
 	// there are saved fast nodes as well as some unsaved additions and removals.
@@ -364,11 +363,11 @@ func TestNodeIterator_Success(t *testing.T) {
 }
 
 func TestNodeIterator_WithEmptyRoot(t *testing.T) {
-	itr, err := NewNodeIterator(nil, newNodeDB(dbm.NewMemDB(), 0, DefaultOptions(), NewNopLogger()))
+	itr, err := NewNodeIterator(nil, newNodeDB(dbm.NewMemDB(), 0, DefaultOptions(), log.NewNopLogger()))
 	require.NoError(t, err)
 	require.False(t, itr.Valid())
 
-	itr, err = NewNodeIterator([]byte{}, newNodeDB(dbm.NewMemDB(), 0, DefaultOptions(), NewNopLogger()))
+	itr, err = NewNodeIterator([]byte{}, newNodeDB(dbm.NewMemDB(), 0, DefaultOptions(), log.NewNopLogger()))
 	require.NoError(t, err)
 	require.False(t, itr.Valid())
 }
@@ -380,32 +379,4 @@ func syncMapCount(m *sync.Map) int {
 		return true
 	})
 	return count
-}
-
-func TestIterator_Next_ErrorHandling(t *testing.T) {
-	db := dbm.NewMemDB()
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
-	tree := &ImmutableTree{ndb: ndb}
-
-	// Create a branch node with a left child key that does not exist in the DB
-	node := &Node{
-		key:           []byte("err"),
-		leftNodeKey:   []byte("missing"), // triggers GetNode error
-		rightNodeKey:  nil,
-		subtreeHeight: 1,
-	}
-	tree.root = node
-
-	iter := &Iterator{
-		start: nil,
-		end:   nil,
-		valid: true,
-		t:     node.newTraversal(tree, nil, nil, true, false, false),
-	}
-
-	iter.Next()
-
-	require.False(t, iter.Valid(), "iterator should be invalid after error")
-	require.Error(t, iter.Error(), "iterator should have error set")
-	require.Contains(t, iter.Error().Error(), "node does not have a nodeKey")
 }

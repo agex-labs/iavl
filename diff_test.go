@@ -8,9 +8,9 @@ import (
 	"sort"
 	"testing"
 
+	"cosmossdk.io/log"
+	db "github.com/cosmos/cosmos-db"
 	"github.com/stretchr/testify/require"
-
-	dbm "github.com/cosmos/iavl/db"
 )
 
 // TestDiffRoundTrip generate random change sets, build an iavl tree versions,
@@ -19,8 +19,8 @@ func TestDiffRoundTrip(t *testing.T) {
 	changeSets := genChangeSets(rand.New(rand.NewSource(0)), 300)
 
 	// apply changeSets to tree
-	db := dbm.NewMemDB()
-	tree := NewMutableTree(db, 0, true, NewNopLogger())
+	db := db.NewMemDB()
+	tree := NewMutableTree(db, 0, true, log.NewNopLogger())
 	for i := range changeSets {
 		v, err := tree.SaveChangeSet(changeSets[i])
 		require.NoError(t, err)
@@ -29,8 +29,8 @@ func TestDiffRoundTrip(t *testing.T) {
 
 	// extract change sets from db
 	var extractChangeSets []*ChangeSet
-	tree2 := NewImmutableTree(db, 0, true, NewNopLogger())
-	err := tree2.TraverseStateChanges(0, math.MaxInt64, func(_ int64, changeSet *ChangeSet) error {
+	tree2 := NewImmutableTree(db, 0, true, log.NewNopLogger())
+	err := tree2.TraverseStateChanges(0, math.MaxInt64, func(version int64, changeSet *ChangeSet) error {
 		extractChangeSets = append(extractChangeSets, changeSet)
 		return nil
 	})
@@ -46,7 +46,7 @@ func genChangeSets(r *rand.Rand, n int) []*ChangeSet {
 		start, count, step := r.Int63n(1000), r.Int63n(1000), r.Int63n(10)
 		for i := start; i < start+count*step; i += step {
 			value := make([]byte, 8)
-			binary.LittleEndian.PutUint64(value, uint64(i)) // nolint:gosec // testing check
+			binary.LittleEndian.PutUint64(value, uint64(i))
 
 			key := fmt.Sprintf("test-%d", i)
 			items[key] = &KVPair{

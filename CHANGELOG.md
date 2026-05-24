@@ -1,100 +1,6 @@
 # Changelog
 
-## Unreleased
-
-### Bug Fixes
-
-### Improvements
-
-## v1.3.6, April 6, 2026
-
-### Bug Fixes 
-
-- [#1142](https://github.com/cosmos/iavl/pull/1142) Fix race between updating fast node cache and db commit in `NodeDB`.
-- [#1153](https://github.com/cosmos/iavl/pull/1153) Improve `Importer` validation and validate bounds in `CompressImporter` and `deltaDecoder`.
-
-## v1.3.5, December 27, 2024
-
-### Improvements
-
-- [#1026](https://github.com/cosmos/iavl/pull/1026)  Remove duplicated rootkey fetch when pruning
-
-## v1.3.4, December 17, 2024
-
-### Bug Fixes
-
-- [#1023](https://github.com/cosmos/iavl/pull/1023) Better lock handling on close
-
-## v1.3.3, December 16, 2024
-
-### Improvements
-
-- [#1018](https://github.com/cosmos/iavl/pull/1018) Cache first version for legacy versions, fix performance regression after upgrade.
-
-## v1.3.2, November 26, 2024
-
-### Bug Fixes
-
-- [#1007](https://github.com/cosmos/iavl/pull/1007) Add the extra check for the reformatted root node in `GetNode`
-
-## v1.3.0, July 31, 2024
-
-### Improvements
-
-- [#952](https://github.com/cosmos/iavl/pull/952) Add `DeleteVersionsFrom(int64)` API.
-- [#955](https://github.com/cosmos/iavl/pull/955) Get rid of `cosmos-db` deps completely.
-- [#961](https://github.com/cosmos/iavl/pull/961) Add new `GetLatestVersion` API to get the latest version.
-- [#965](https://github.com/cosmos/iavl/pull/965) Use expected interface for expected IAVL `Logger`.
-- [#970](https://github.com/cosmos/iavl/pull/970) Close the pruning process when the nodeDB is closed.
-- [#980](https://github.com/cosmos/iavl/pull/980) Use the `sdk/core/store.KVStoreWithBatch` interface instead of `iavl/db.DB` interface
-
-## v1.2.0 May 13, 2024
-
-### Improvements
-
-- [#925](https://github.com/cosmos/iavl/pull/925) Add the `AsyncPruning` option to the `MutableTree` constructor to enable async pruning.
-
-## v1.1.4 May 8, 2024
-
-### Bug Fixes
-
-- [#943](https://github.com/cosmos/iavl/pull/943) Fix the `WorkingHash` with the `InitialVersion` option.
-
-## v1.1.2 April 8, 2024
-
-### Bug Fixes
-
-- [#928](https://github.com/cosmos/iavl/pull/928) Fix the reformatted root node issue.
-
-## v1.1.1 March 16, 2024 (retracted)
-
-### Bug Fixes
-
-- [#910](https://github.com/cosmos/iavl/pull/910) Fix the reference root format from (prefix, version) to (prefix, version, nonce)
-
-### Improvements
-
-- [#910](https://github.com/cosmos/iavl/pull/910) Async pruning of legacy orphan nodes.
-
-## v1.1.0 February 29, 2024 (retracted)
-
-### API Breaking Changes
-
-- [#874](https://github.com/cosmos/iavl/pull/874) Decouple `cosmos-db` and implement own `db` package.
-
-## v1.0.4 May 7, 2024
-
-### Bug Fixes
-
-- [#943](https://github.com/cosmos/iavl/pull/943) Fix the `WorkingHash` with the `InitialVersion` option.
-
-## v1.0.3 April 8, 2024
-
-### Bug Fixes
-
-- [#928](https://github.com/cosmos/iavl/pull/928) Fix the reformatted root node issue.
-
-## v1.0.2 March 16, 2024  (retracted)
+## v1.0.2 March 13, 2024
 
 ### Bug Fixes
 
@@ -104,13 +10,19 @@
 
 - [#911](https://github.com/cosmos/iavl/pull/911) Async pruning of legacy orphan nodes.
 
-## v1.0.1 February 16, 2024 (retracted)
+## v1.1.0 February 29, 2024
+
+### API Breaking Changes
+
+- [#874](https://github.com/cosmos/iavl/pull/874) Decouple `cosmos-db` and implement own `db` package.
+
+## v1.0.1 February 16, 2024
 
 ### Improvements
 
 - [#876](https://github.com/cosmos/iavl/pull/876) Make pruning of legacy orphan nodes asynchronous.
 
-## v1.0.0 (October 30, 2023) (retracted)
+## v1.0.0 (October 30, 2023)
 
 ### Improvements
 
@@ -123,8 +35,6 @@
 
 ### Bug Fixes
 
-- [#943](https://github.com/cosmos/iavl/pull/943) Fix the `WorkingHash` with the `InitialVersion` option.
-- [#909](https://github.com/cosmos/iavl/pull/909) Fix the reference node formats and delete legacy nodes.
 - [#773](https://github.com/cosmos/iavl/pull/773) Fix memory leak in `Import`.
 - [#801](https://github.com/cosmos/iavl/pull/801) Fix rootKey empty check by len equals 0.
 - [#805](https://github.com/cosmos/iavl/pull/805) Use `sync.Map` instead of map to prevent concurrent writes at the fast node level

@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	corestore "cosmossdk.io/core/store"
+	"cosmossdk.io/log"
+	dbm "github.com/cosmos/cosmos-db"
 )
 
 // ImmutableTree contains the immutable tree at a given version. It is typically created by calling
@@ -14,7 +15,7 @@ import (
 // Returned key/value byte slices must not be modified, since they may point to data located inside
 // IAVL which would also be modified.
 type ImmutableTree struct {
-	logger Logger
+	logger log.Logger
 
 	root                   *Node
 	ndb                    *nodeDB
@@ -23,7 +24,7 @@ type ImmutableTree struct {
 }
 
 // NewImmutableTree creates both in-memory and persistent instances
-func NewImmutableTree(db corestore.KVStoreWithBatch, cacheSize int, skipFastStorageUpgrade bool, lg Logger, options ...Option) *ImmutableTree {
+func NewImmutableTree(db dbm.DB, cacheSize int, skipFastStorageUpgrade bool, lg log.Logger, options ...Option) *ImmutableTree {
 	opts := DefaultOptions()
 	for _, opt := range options {
 		opt(&opts)
@@ -52,7 +53,7 @@ func (t *ImmutableTree) String() string {
 	return "Tree{" + strings.Join(leaves, ", ") + "}"
 }
 
-// RenderShape provides a nested tree shape, indent is prepended in each level
+// RenderShape provides a nested tree shape, ident is prepended in each level
 // Returns an array of strings, one per line, to join with "\n" or display otherwise
 func (t *ImmutableTree) RenderShape(indent string, encoder NodeEncoder) ([]string, error) {
 	if encoder == nil {
@@ -63,7 +64,7 @@ func (t *ImmutableTree) RenderShape(indent string, encoder NodeEncoder) ([]strin
 
 // NodeEncoder will take an id (hash, or key for leaf nodes), the depth of the node,
 // and whether or not this is a leaf node.
-// It returns the string we wish to print, for iavlviewer
+// It returns the string we wish to print, for iaviwer
 type NodeEncoder func(id []byte, depth int, isLeaf bool) string
 
 // defaultNodeEncoder can encode any node unless the client overrides it
@@ -90,6 +91,7 @@ func (t *ImmutableTree) renderNode(node *Node, indent string, depth int, encoder
 		return []string{here}, nil
 	}
 
+	// recurse on inner node
 	here := fmt.Sprintf("%s%s", prefix, encoder(node.hash, depth, false))
 
 	rightNode, err := node.getRightNode(t)
@@ -107,14 +109,12 @@ func (t *ImmutableTree) renderNode(node *Node, indent string, depth int, encoder
 		return nil, err
 	}
 
-	left, err := t.renderNode(leftNode, indent, depth+1, encoder)
+	result, err := t.renderNode(leftNode, indent, depth+1, encoder) // left
 	if err != nil {
 		return nil, err
 	}
 
-	// Return results in topological depth-first pre-order (parent before subtrees).
-	result := []string{here}
-	result = append(result, left...)
+	result = append(result, here)
 	result = append(result, right...)
 	return result, nil
 }
@@ -194,7 +194,7 @@ func (t *ImmutableTree) Get(key []byte) ([]byte, error) {
 			// If the tree is of the latest version and fast node is not in the tree
 			// then the regular node is not in the tree either because fast node
 			// represents live state.
-			if t.version == t.ndb.getCachedLatestVersion() {
+			if t.version == t.ndb.latestVersion {
 				return nil, nil
 			}
 
@@ -209,7 +209,7 @@ func (t *ImmutableTree) Get(key []byte) ([]byte, error) {
 
 	// otherwise skipFastStorageUpgrade is true or
 	// the cached node was updated later than the current tree. In this case,
-	// we need to use the regular strategy for reading from the current tree to avoid staleness.
+	// we need to use the regular stategy for reading from the current tree to avoid staleness.
 	_, result, err := t.root.get(t, key)
 	return result, err
 }
@@ -245,7 +245,7 @@ func (t *ImmutableTree) Iterate(fn func(key []byte, value []byte) bool) (bool, e
 }
 
 // Iterator returns an iterator over the immutable tree.
-func (t *ImmutableTree) Iterator(start, end []byte, ascending bool) (corestore.Iterator, error) {
+func (t *ImmutableTree) Iterator(start, end []byte, ascending bool) (dbm.Iterator, error) {
 	if !t.skipFastStorageUpgrade {
 		isFastCacheEnabled, err := t.IsFastCacheEnabled()
 		if err != nil {
@@ -302,7 +302,7 @@ func (t *ImmutableTree) IsFastCacheEnabled() (bool, error) {
 }
 
 func (t *ImmutableTree) isLatestTreeVersion() (bool, error) {
-	_, latestVersion, err := t.ndb.getLatestVersion()
+	latestVersion, err := t.ndb.getLatestVersion()
 	if err != nil {
 		return false, err
 	}
@@ -326,7 +326,7 @@ func (t *ImmutableTree) nodeSize() int {
 	return int(t.root.size*2 - 1)
 }
 
-// TraverseStateChanges iterate the range of versions, compare each version to its predecessor to extract the state changes of it.
+// TraverseStateChanges iterate the range of versions, compare each version to it's predecessor to extract the state changes of it.
 // endVersion is exclusive.
 func (t *ImmutableTree) TraverseStateChanges(startVersion, endVersion int64, fn func(version int64, changeSet *ChangeSet) error) error {
 	return t.ndb.traverseStateChanges(startVersion, endVersion, fn)

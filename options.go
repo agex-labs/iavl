@@ -84,11 +84,6 @@ type Options struct {
 
 	// Ethereum has found that commit of 100KB is optimal, ref ethereum/go-ethereum#15115
 	FlushThreshold int
-
-	// AsyncPruning is a flag to enable async pruning
-	AsyncPruning bool
-
-	initialVersionSet bool
 }
 
 // DefaultOptions returns the default options for IAVL.
@@ -107,7 +102,6 @@ func SyncOption(sync bool) Option {
 func InitialVersionOption(iv uint64) Option {
 	return func(opts *Options) {
 		opts.InitialVersion = iv
-		opts.initialVersionSet = true
 	}
 }
 
@@ -122,12 +116,5 @@ func StatOption(stats *Statistics) Option {
 func FlushThresholdOption(ft int) Option {
 	return func(opts *Options) {
 		opts.FlushThreshold = ft
-	}
-}
-
-// AsyncPruningOption sets the AsyncPruning for the tree.
-func AsyncPruningOption(asyncPruning bool) Option {
-	return func(opts *Options) {
-		opts.AsyncPruning = asyncPruning
 	}
 }

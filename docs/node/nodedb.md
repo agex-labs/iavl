@@ -19,7 +19,7 @@ When a version `v` is deleted, all nodes which removed in the current version wi
 ```golang
 // DeleteVersionsFrom permanently deletes all tree versions from the given version upwards.
 func (ndb *nodeDB) DeleteVersionsFrom(fromVersion int64) error {
-	_, latest, err := ndb.getLatestVersion()
+	latest, err := ndb.getLatestVersion()
 	if err != nil {
 		return err
 	}
@@ -109,7 +109,7 @@ func (ndb *nodeDB) deleteVersion(version int64) error {
 }
 ```
 
-##### Traversing Orphans
+##### Travesing Orphans
 
 The traverseOrphans algorithm is shown below:
 

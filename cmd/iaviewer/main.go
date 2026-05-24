@@ -3,18 +3,17 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
-	"errors"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
-	corestore "cosmossdk.io/core/store"
 	"cosmossdk.io/log"
+	dbm "github.com/cosmos/cosmos-db"
 
 	"github.com/cosmos/iavl"
-	dbm "github.com/cosmos/iavl/db"
 )
 
 // TODO: make this configurable?
@@ -22,79 +21,52 @@ const (
 	DefaultCacheSize int = 10000
 )
 
-var cmds = map[string]bool{
-	"data":      true,
-	"data-full": true,
-	"hash":      true,
-	"shape":     true,
-	"versions":  true,
-}
-
 func main() {
 	args := os.Args[1:]
-	if len(args) < 3 || len(args) > 4 || !cmds[args[0]] {
-		fmt.Fprintln(os.Stderr, strings.TrimSpace(`
-Usage: iaviewer <data|data-full|hash|shape|versions> <leveldb dir> <prefix> [version number]
-<prefix> is the prefix of db, and the iavl tree of different modules in cosmos-sdk uses
-different <prefix> to identify, just like "s/k:gov/" represents the prefix of gov module
-`))
+	if len(args) < 3 || (args[0] != "data" && args[0] != "shape" && args[0] != "versions") {
+		fmt.Fprintln(os.Stderr, "Usage: iaviewer <data|shape|versions> <leveldb dir> <prefix> [version number]")
+		fmt.Fprintln(os.Stderr, "<prefix> is the prefix of db, and the iavl tree of different modules in cosmos-sdk uses ")
+		fmt.Fprintln(os.Stderr, "different <prefix> to identify, just like \"s/k:gov/\" represents the prefix of gov module")
 		os.Exit(1)
 	}
 
-	version := int64(0)
-	if len(args) >= 4 {
+	version := 0
+	if len(args) == 4 {
 		var err error
-		version, err = strconv.ParseInt(args[3], 10, 0)
-		assertNoError(err, "Invalid version number")
+		version, err = strconv.Atoi(args[3])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Invalid version number: %s\n", err)
+			os.Exit(1)
+		}
 	}
 
-	mutableTree, latestVersion, err := ReadTree(args[1], []byte(args[2]))
-	assertNoError(err, "Error reading database")
-
-	if args[0] == "versions" {
-		PrintVersions(mutableTree)
-		return
+	tree, err := ReadTree(args[1], version, []byte(args[2]))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error reading data: %s\n", err)
+		os.Exit(1)
 	}
 
-	if version == 0 {
-		version = latestVersion
-	}
-	tree, err := mutableTree.GetImmutable(version)
-	assertNoError(err, "Error reading target version")
-	fmt.Printf("Got version: %d\n", tree.Version())
-
-	fullValues := false
 	switch args[0] {
-	case "data-full":
-		fullValues = true
-		fallthrough
 	case "data":
-		PrintKeys(tree, fullValues)
-		fallthrough
-	case "hash":
+		PrintKeys(tree)
 		hash := tree.Hash()
 		fmt.Printf("Hash: %X\n", hash)
 		fmt.Printf("Size: %X\n", tree.Size())
 	case "shape":
 		PrintShape(tree)
+	case "versions":
+		PrintVersions(tree)
 	}
 }
 
-func assertNoError(err error, msg string) {
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %s\n", msg, err)
-		os.Exit(1)
-	}
-}
-
-func OpenDB(dir string) (corestore.KVStoreWithBatch, error) {
+func OpenDB(dir string) (dbm.DB, error) {
 	switch {
 	case strings.HasSuffix(dir, ".db"):
 		dir = dir[:len(dir)-3]
 	case strings.HasSuffix(dir, ".db/"):
 		dir = dir[:len(dir)-4]
 	default:
-		return nil, errors.New("database directory must end with .db")
+		return nil, fmt.Errorf("database directory must end with .db")
 	}
 
 	dir, err := filepath.Abs(dir)
@@ -108,14 +80,14 @@ func OpenDB(dir string) (corestore.KVStoreWithBatch, error) {
 		return nil, fmt.Errorf("cannot cut paths on %s", dir)
 	}
 	name := dir[cut+1:]
-	db, err := dbm.NewGoLevelDB(name, dir[:cut])
+	db, err := dbm.NewGoLevelDB(name, dir[:cut], nil)
 	if err != nil {
 		return nil, err
 	}
 	return db, nil
 }
 
-func PrintDBStats(db corestore.KVStoreWithBatch) {
+func PrintDBStats(db dbm.DB) {
 	count := 0
 	prefix := map[string]int{}
 	itr, err := db.Iterator(nil, nil)
@@ -138,81 +110,57 @@ func PrintDBStats(db corestore.KVStoreWithBatch) {
 	}
 }
 
-// ReadTree loads an iavl tree from disk, applying the specified prefix if non-empty.
-func ReadTree(dir string, prefix []byte) (tree *iavl.MutableTree, latestVersion int64, err error) {
+// ReadTree loads an iavl tree from the directory
+// If version is 0, load latest, otherwise, load named version
+// The prefix represents which iavl tree you want to read. The iaviwer will always set a prefix.
+func ReadTree(dir string, version int, prefix []byte) (*iavl.MutableTree, error) {
 	db, err := OpenDB(dir)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	if len(prefix) != 0 {
 		db = dbm.NewPrefixDB(db, prefix)
 	}
 
-	tree = iavl.NewMutableTree(db, DefaultCacheSize, true, log.NewLogger(os.Stdout))
-	latestVersion, err = tree.Load()
-	if err != nil {
-		return nil, 0, err
-	} else if tree.IsEmpty() {
-		return nil, 0, fmt.Errorf("tree is empty")
-	}
-	fmt.Printf("Got latest version: %d\n", latestVersion)
-	return tree, latestVersion, err
+	tree := iavl.NewMutableTree(db, DefaultCacheSize, false, log.NewLogger(os.Stdout))
+	ver, err := tree.LoadVersion(int64(version))
+	fmt.Printf("Got version: %d\n", ver)
+	return tree, err
 }
 
-func PrintKeys(tree *iavl.ImmutableTree, fullValues bool) {
-	valuesLabel := "hashed values"
-	valueToString := func(value []byte) string {
-		return fmt.Sprintf("%X", sha256.Sum256(value))
-	}
-	if fullValues {
-		valuesLabel = "values"
-		valueToString = encodeData
-	}
-	fmt.Printf("Printing all keys with %s (to detect diff)\n", valuesLabel)
-	tree.Iterate(func(key []byte, value []byte) bool {
-		keyStr := parseWeaveKey(key)
-		valueStr := valueToString(value)
-		fmt.Printf("  %s\n    %s\n", keyStr, valueStr)
+func PrintKeys(tree *iavl.MutableTree) {
+	fmt.Println("Printing all keys with hashed values (to detect diff)")
+	tree.Iterate(func(key []byte, value []byte) bool { //nolint:errcheck
+		printKey := parseWeaveKey(key)
+		digest := sha256.Sum256(value)
+		fmt.Printf("  %s\n    %X\n", printKey, digest)
 		return false
 	})
 }
 
-// parseWeaveKey returns a string representation of a key, splitting on the first ":"
-// into a prefix (presumably an all-ASCII type label) followed by a possibly-binary suffix.
+// parseWeaveKey assumes a separating : where all in front should be ascii,
+// and all afterwards may be ascii or binary
 func parseWeaveKey(key []byte) string {
 	cut := bytes.IndexRune(key, ':')
 	if cut == -1 {
-		return encodeData(key)
+		return encodeID(key)
 	}
 	prefix := key[:cut]
 	id := key[cut+1:]
-	return fmt.Sprintf("%s:%s", encodeData(prefix), encodeData(id))
+	return fmt.Sprintf("%s:%s", encodeID(prefix), encodeID(id))
 }
 
-// encodeData returns a printable ASCII representation of its input;
-// hexadecimal if it is not already printable ASCII, otherwise plain
-// or quoted as necessary to avoid misinterpretation.
-func encodeData(src []byte) string {
-	hexConfusable := true
-	forceQuotes := false
-	for _, b := range src {
+// casts to a string if it is printable ascii, hex-encodes otherwise
+func encodeID(id []byte) string {
+	for _, b := range id {
 		if b < 0x20 || b >= 0x80 {
-			return fmt.Sprintf("%X", src)
-		}
-		if b < '0' || (b > '9' && b < 'A') || (b > 'F') {
-			hexConfusable = false
-			if b == ' ' || b == '"' || b == '\\' {
-				forceQuotes = true
-			}
+			return strings.ToUpper(hex.EncodeToString(id))
 		}
 	}
-	if hexConfusable || forceQuotes {
-		return fmt.Sprintf("%q", src)
-	}
-	return string(src)
+	return string(id)
 }
 
-func PrintShape(tree *iavl.ImmutableTree) {
+func PrintShape(tree *iavl.MutableTree) {
 	// shape := tree.RenderShape("  ", nil)
 	// TODO: handle this error
 	shape, _ := tree.RenderShape("  ", nodeEncoder)
@@ -223,6 +171,9 @@ func nodeEncoder(id []byte, depth int, isLeaf bool) string {
 	prefix := fmt.Sprintf("-%d ", depth)
 	if isLeaf {
 		prefix = fmt.Sprintf("*%d ", depth)
+	}
+	if len(id) == 0 {
+		return fmt.Sprintf("%s<nil>", prefix)
 	}
 	return fmt.Sprintf("%s%s", prefix, parseWeaveKey(id))
 }

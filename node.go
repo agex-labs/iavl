@@ -34,7 +34,7 @@ type NodeKey struct {
 // GetKey returns a byte slice of the NodeKey.
 func (nk *NodeKey) GetKey() []byte {
 	b := make([]byte, 12)
-	binary.BigEndian.PutUint64(b, uint64(nk.version)) // nolint:gosec // the integer version is always positive
+	binary.BigEndian.PutUint64(b, uint64(nk.version))
 	binary.BigEndian.PutUint32(b[8:], nk.nonce)
 	return b
 }
@@ -42,7 +42,7 @@ func (nk *NodeKey) GetKey() []byte {
 // GetNodeKey returns a NodeKey from a byte slice.
 func GetNodeKey(key []byte) *NodeKey {
 	return &NodeKey{
-		version: int64(binary.BigEndian.Uint64(key)), // nolint:gosec // the integer version is always positive
+		version: int64(binary.BigEndian.Uint64(key)),
 		nonce:   binary.BigEndian.Uint32(key[8:]),
 	}
 }
@@ -50,7 +50,7 @@ func GetNodeKey(key []byte) *NodeKey {
 // GetRootKey returns a byte slice of the root node key for the given version.
 func GetRootKey(version int64) []byte {
 	b := make([]byte, 12)
-	binary.BigEndian.PutUint64(b, uint64(version)) // nolint:gosec // the integer version is always positive
+	binary.BigEndian.PutUint64(b, uint64(version))
 	binary.BigEndian.PutUint32(b[8:], 1)
 	return b
 }
@@ -102,7 +102,7 @@ func MakeNode(nk, buf []byte) (*Node, error) {
 		return nil, fmt.Errorf("decoding node.height, %w", err)
 	}
 	buf = buf[n:]
-	height8 := int8(height) // nolint:gosec // we perform the check in the line below
+	height8 := int8(height)
 	if height != int64(height8) {
 		return nil, errors.New("invalid height, out of int8 range")
 	}
@@ -172,7 +172,7 @@ func MakeNode(nk, buf []byte) (*Node, error) {
 				return nil, fmt.Errorf("decoding node.leftNodeKey.nonce, %w", err)
 			}
 			buf = buf[n:]
-			leftNodeKey.nonce = uint32(nonce) // nolint:gosec // we perform the check in the line below
+			leftNodeKey.nonce = uint32(nonce)
 			if nonce != int64(leftNodeKey.nonce) {
 				return nil, errors.New("invalid leftNodeKey.nonce, out of int32 range")
 			}
@@ -197,7 +197,7 @@ func MakeNode(nk, buf []byte) (*Node, error) {
 			if err != nil {
 				return nil, fmt.Errorf("decoding node.rightNodeKey.nonce, %w", err)
 			}
-			rightNodeKey.nonce = uint32(nonce) // nolint:gosec // we perform the check in the line below
+			rightNodeKey.nonce = uint32(nonce)
 			if nonce != int64(rightNodeKey.nonce) {
 				return nil, errors.New("invalid rightNodeKey.nonce, out of int32 range")
 			}
@@ -238,7 +238,7 @@ func MakeLegacyNode(hash, buf []byte) (*Node, error) {
 	buf = buf[n:]
 
 	node := &Node{
-		subtreeHeight: int8(height), //nolint: gosec // used in testing
+		subtreeHeight: int8(height),
 		size:          size,
 		nodeKey:       &NodeKey{version: ver},
 		key:           key,
@@ -534,12 +534,12 @@ func (node *Node) writeHashBytes(w io.Writer, version int64) error {
 		if node.leftNode == nil || node.rightNode == nil {
 			return ErrEmptyChild
 		}
-		err = encoding.Encode32BytesHash(w, node.leftNode.hash)
-		if err != nil {
+
+		if err := encoding.Encode32BytesHash(w, node.leftNode.hash); err != nil {
 			return fmt.Errorf("writing left hash, %w", err)
 		}
-		err = encoding.Encode32BytesHash(w, node.rightNode.hash)
-		if err != nil {
+
+		if err := encoding.Encode32BytesHash(w, node.rightNode.hash); err != nil {
 			return fmt.Errorf("writing right hash, %w", err)
 		}
 	}
@@ -604,7 +604,7 @@ func (node *Node) writeBytes(w io.Writer) error {
 			return fmt.Errorf("writing value, %w", err)
 		}
 	} else {
-		err = encoding.Encode32BytesHash(w, node.hash)
+		err = encoding.EncodeBytes(w, node.hash)
 		if err != nil {
 			return fmt.Errorf("writing hash, %w", err)
 		}
@@ -624,7 +624,7 @@ func (node *Node) writeBytes(w io.Writer) error {
 			return fmt.Errorf("writing mode, %w", err)
 		}
 		if mode&ModeLegacyLeftNode != 0 { // legacy leftNodeKey
-			err = encoding.Encode32BytesHash(w, node.leftNodeKey)
+			err = encoding.EncodeBytes(w, node.leftNodeKey)
 			if err != nil {
 				return fmt.Errorf("writing the legacy left node key, %w", err)
 			}
@@ -643,7 +643,7 @@ func (node *Node) writeBytes(w io.Writer) error {
 			return ErrRightNodeKeyEmpty
 		}
 		if mode&ModeLegacyRightNode != 0 { // legacy rightNodeKey
-			err = encoding.Encode32BytesHash(w, node.rightNodeKey)
+			err = encoding.EncodeBytes(w, node.rightNodeKey)
 			if err != nil {
 				return fmt.Errorf("writing the legacy right node key, %w", err)
 			}

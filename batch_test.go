@@ -7,9 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	dbm "github.com/cosmos/cosmos-db"
 	"github.com/stretchr/testify/require"
-
-	dbm "github.com/cosmos/iavl/db"
 )
 
 func cleanupDBDir(dir, name string) {
@@ -28,13 +27,19 @@ func makeKey(n uint16) []byte {
 }
 
 func TestBatchWithFlusher(t *testing.T) {
-	testBatchWithFlusher(t)
+	testedBackends := []dbm.BackendType{
+		dbm.GoLevelDBBackend,
+	}
+
+	for _, backend := range testedBackends {
+		testBatchWithFlusher(t, backend)
+	}
 }
 
-func testBatchWithFlusher(t *testing.T) {
+func testBatchWithFlusher(t *testing.T, backend dbm.BackendType) {
 	name := fmt.Sprintf("test_%x", randstr(12))
 	dir := t.TempDir()
-	db, err := dbm.NewGoLevelDB(name, dir)
+	db, err := dbm.NewDB(name, backend, dir)
 	require.NoError(t, err)
 	defer cleanupDBDir(dir, name)
 

@@ -6,13 +6,14 @@ import (
 	mrand "math/rand"
 	"os"
 	"runtime"
+	"strings"
 	"testing"
 
-	corestore "cosmossdk.io/core/store"
+	"cosmossdk.io/log"
 	"github.com/stretchr/testify/require"
 
+	db "github.com/cosmos/cosmos-db"
 	"github.com/cosmos/iavl"
-	dbm "github.com/cosmos/iavl/db"
 )
 
 const historySize = 20
@@ -25,8 +26,8 @@ func randBytes(length int) []byte {
 	return key
 }
 
-func prepareTree(b *testing.B, db corestore.KVStoreWithBatch, size, keyLen, dataLen int) (*iavl.MutableTree, [][]byte) {
-	t := iavl.NewMutableTree(db, size, false, iavl.NewNopLogger())
+func prepareTree(b *testing.B, db db.DB, size, keyLen, dataLen int) (*iavl.MutableTree, [][]byte) {
+	t := iavl.NewMutableTree(db, size, false, log.NewNopLogger())
 	keys := make([][]byte, size)
 
 	for i := 0; i < size; i++ {
@@ -74,7 +75,7 @@ func runKnownQueriesFast(b *testing.B, t *iavl.MutableTree, keys [][]byte) {
 	isFastCacheEnabled, err := t.IsFastCacheEnabled() // to ensure fast storage is enabled
 	require.NoError(b, err)
 	require.True(b, isFastCacheEnabled)
-	l := int32(len(keys)) //nolint: gosec // used in testing
+	l := int32(len(keys))
 	for i := 0; i < b.N; i++ {
 		q := keys[mrand.Int31n(l)]
 		_, err := t.Get(q)
@@ -116,7 +117,7 @@ func runKnownQueriesSlow(b *testing.B, t *iavl.MutableTree, keys [][]byte) {
 	require.NoError(b, err)
 	require.False(b, isFastCacheEnabled)
 	b.StartTimer()
-	l := int32(len(keys)) //nolint: gosec // used in testing
+	l := int32(len(keys))
 	for i := 0; i < b.N; i++ {
 		q := keys[mrand.Int31n(l)]
 		index, value, err := itree.GetWithIndex(q)
@@ -146,7 +147,7 @@ func runIterationSlow(b *testing.B, t *iavl.MutableTree, expectedSize int) {
 	}
 }
 
-func iterate(b *testing.B, itr corestore.Iterator, expectedSize int) {
+func iterate(b *testing.B, itr db.Iterator, expectedSize int) {
 	b.StartTimer()
 	keyValuePairs := make([][][]byte, 0, expectedSize)
 	for i := 0; i < expectedSize && itr.Valid(); i++ {
@@ -173,7 +174,7 @@ func iterate(b *testing.B, itr corestore.Iterator, expectedSize int) {
 // }
 
 func runUpdate(b *testing.B, t *iavl.MutableTree, dataLen, blockSize int, keys [][]byte) *iavl.MutableTree {
-	l := int32(len(keys)) //nolint: gosec // used in testing
+	l := int32(len(keys))
 	for i := 1; i <= b.N; i++ {
 		key := keys[mrand.Int31n(l)]
 		_, err := t.Set(key, randBytes(dataLen))
@@ -202,7 +203,7 @@ func runUpdate(b *testing.B, t *iavl.MutableTree, dataLen, blockSize int, keys [
 
 // runBlock measures time for an entire block, not just one tx
 func runBlock(b *testing.B, t *iavl.MutableTree, keyLen, dataLen, blockSize int, keys [][]byte) *iavl.MutableTree {
-	l := int32(len(keys)) //nolint: gosec // used in testing
+	l := int32(len(keys))
 
 	// XXX: This was adapted to work with VersionedTree but needs to be re-thought.
 
@@ -258,7 +259,7 @@ func BenchmarkRandomBytes(b *testing.B) {
 }
 
 type benchmark struct {
-	dbType              string
+	dbType              db.BackendType
 	initSize, blockSize int
 	keyLen, dataLen     int
 }
@@ -329,6 +330,9 @@ func runBenchmarks(b *testing.B, benchmarks []benchmark) {
 
 		// prepare a dir for the db and cleanup afterwards
 		dirName := fmt.Sprintf("./%s-db", prefix)
+		if bb.dbType == db.RocksDBBackend {
+			_ = os.Mkdir(dirName, 0o755)
+		}
 
 		defer func() {
 			err := os.RemoveAll(dirName)
@@ -339,12 +343,20 @@ func runBenchmarks(b *testing.B, benchmarks []benchmark) {
 
 		// note that "" leads to nil backing db!
 		var (
-			d   corestore.KVStoreWithBatch
+			d   db.DB
 			err error
 		)
 		if bb.dbType != "nodb" {
-			d, err = dbm.NewGoLevelDB("test", dirName)
+			d, err = db.NewDB("test", bb.dbType, dirName)
+
 			if err != nil {
+				if strings.Contains(err.Error(), "unknown db_backend") {
+					// As an exception to run benchmarks: if the error is about cleveldb, or rocksdb,
+					// it requires a tag "cleveldb" to link the database at runtime, so instead just
+					// log the error instead of failing.
+					b.Logf("%+v\n", err)
+					continue
+				}
 				require.NoError(b, err)
 			}
 			defer d.Close()
@@ -364,7 +376,7 @@ func memUseMB() float64 {
 	return mb
 }
 
-func runSuite(b *testing.B, d corestore.KVStoreWithBatch, initSize, blockSize, keyLen, dataLen int) {
+func runSuite(b *testing.B, d db.DB, initSize, blockSize, keyLen, dataLen int) {
 	// measure mem usage
 	runtime.GC()
 	init := memUseMB()

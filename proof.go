@@ -19,13 +19,13 @@ var bufPool = &sync.Pool{
 
 var (
 	// ErrInvalidProof is returned by Verify when a proof cannot be validated.
-	ErrInvalidProof = errors.New("invalid proof")
+	ErrInvalidProof = fmt.Errorf("invalid proof")
 
 	// ErrInvalidInputs is returned when the inputs passed to the function are invalid.
-	ErrInvalidInputs = errors.New("invalid inputs")
+	ErrInvalidInputs = fmt.Errorf("invalid inputs")
 
 	// ErrInvalidRoot is returned when the root passed in does not match the proof's.
-	ErrInvalidRoot = errors.New("invalid root")
+	ErrInvalidRoot = fmt.Errorf("invalid root")
 )
 
 //----------------------------------------

@@ -7,11 +7,11 @@ import (
 	"sort"
 	"testing"
 
+	"cosmossdk.io/log"
+	db "github.com/cosmos/cosmos-db"
+	iavlrand "github.com/cosmos/iavl/internal/rand"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	dbm "github.com/cosmos/iavl/db"
-	iavlrand "github.com/cosmos/iavl/internal/rand"
 )
 
 func TestBasic(t *testing.T) {
@@ -236,7 +236,7 @@ func TestUnit(t *testing.T) {
 	expectRemove(t11, 3, "((1 2) (4 5))")
 }
 
-func TestRemove(_ *testing.T) {
+func TestRemove(t *testing.T) {
 	keyLen, dataLen := 16, 40
 
 	size := 10000
@@ -244,7 +244,7 @@ func TestRemove(_ *testing.T) {
 
 	// insert a bunch of random nodes
 	keys := make([][]byte, size)
-	l := int32(len(keys)) //nolint: gosec // used in testing
+	l := int32(len(keys))
 	for i := 0; i < size; i++ {
 		key := iavlrand.RandBytes(keyLen)
 		t1.Set(key, iavlrand.RandBytes(dataLen))
@@ -382,7 +382,7 @@ func TestIterateRange(t *testing.T) {
 	}
 	// test traversing the whole node works... in order
 	viewed := []string{}
-	tree.Iterate(func(key []byte, _ []byte) bool {
+	tree.Iterate(func(key []byte, value []byte) bool {
 		viewed = append(viewed, string(key))
 		return false
 	})
@@ -432,7 +432,7 @@ func TestIterateRange(t *testing.T) {
 }
 
 func TestPersistence(t *testing.T) {
-	db := dbm.NewMemDB()
+	db := db.NewMemDB()
 
 	// Create some random key value pairs
 	records := make(map[string]string)
@@ -441,14 +441,14 @@ func TestPersistence(t *testing.T) {
 	}
 
 	// Construct some tree and save it
-	t1 := NewMutableTree(db, 0, false, NewNopLogger())
+	t1 := NewMutableTree(db, 0, false, log.NewNopLogger())
 	for key, value := range records {
 		t1.Set([]byte(key), []byte(value))
 	}
 	t1.SaveVersion()
 
 	// Load a tree
-	t2 := NewMutableTree(db, 0, false, NewNopLogger())
+	t2 := NewMutableTree(db, 0, false, log.NewNopLogger())
 	t2.Load()
 	for key, value := range records {
 		t2value, err := t2.Get([]byte(key))
@@ -495,8 +495,8 @@ func TestProof(t *testing.T) {
 }
 
 func TestTreeProof(t *testing.T) {
-	db := dbm.NewMemDB()
-	tree := NewMutableTree(db, 100, false, NewNopLogger())
+	db := db.NewMemDB()
+	tree := NewMutableTree(db, 100, false, log.NewNopLogger())
 	hash := tree.Hash()
 	assert.Equal(t, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", hex.EncodeToString(hash))
 

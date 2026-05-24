@@ -3,17 +3,15 @@ package iavl
 import (
 	"errors"
 	"fmt"
-	"math/rand"
-	"runtime"
 	"strconv"
-	"sync"
 	"testing"
 	"time"
 
+	log "cosmossdk.io/log"
+	db "github.com/cosmos/cosmos-db"
+	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/require"
-	gomock "go.uber.org/mock/gomock"
 
-	dbm "github.com/cosmos/iavl/db"
 	"github.com/cosmos/iavl/mock"
 )
 
@@ -23,7 +21,7 @@ func BenchmarkNodeKey(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		nk := &NodeKey{
 			version: int64(i),
-			nonce:   uint32(i), //nolint: gosec // used in testing
+			nonce:   uint32(i),
 		}
 		ndb.nodeKey(nk.GetKey())
 	}
@@ -53,7 +51,7 @@ func TestNewNoDbStorage_StorageVersionInDb_Success(t *testing.T) {
 	dbMock.EXPECT().Get(gomock.Any()).Return([]byte(expectedVersion), nil).Times(1)
 	dbMock.EXPECT().NewBatchWithSize(gomock.Any()).Return(nil).Times(1)
 
-	ndb := newNodeDB(dbMock, 0, DefaultOptions(), NewNopLogger())
+	ndb := newNodeDB(dbMock, 0, DefaultOptions(), log.NewNopLogger())
 	require.Equal(t, expectedVersion, ndb.storageVersion)
 }
 
@@ -65,7 +63,7 @@ func TestNewNoDbStorage_ErrorInConstructor_DefaultSet(t *testing.T) {
 
 	dbMock.EXPECT().Get(gomock.Any()).Return(nil, errors.New("some db error")).Times(1)
 	dbMock.EXPECT().NewBatchWithSize(gomock.Any()).Return(nil).Times(1)
-	ndb := newNodeDB(dbMock, 0, DefaultOptions(), NewNopLogger())
+	ndb := newNodeDB(dbMock, 0, DefaultOptions(), log.NewNopLogger())
 	require.Equal(t, expectedVersion, ndb.getStorageVersion())
 }
 
@@ -78,19 +76,19 @@ func TestNewNoDbStorage_DoesNotExist_DefaultSet(t *testing.T) {
 	dbMock.EXPECT().Get(gomock.Any()).Return(nil, nil).Times(1)
 	dbMock.EXPECT().NewBatchWithSize(gomock.Any()).Return(nil).Times(1)
 
-	ndb := newNodeDB(dbMock, 0, DefaultOptions(), NewNopLogger())
+	ndb := newNodeDB(dbMock, 0, DefaultOptions(), log.NewNopLogger())
 	require.Equal(t, expectedVersion, ndb.getStorageVersion())
 }
 
 func TestSetStorageVersion_Success(t *testing.T) {
 	const expectedVersion = fastStorageVersionValue
 
-	db := dbm.NewMemDB()
+	db := db.NewMemDB()
 
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
+	ndb := newNodeDB(db, 0, DefaultOptions(), log.NewNopLogger())
 	require.Equal(t, defaultStorageVersionValue, ndb.getStorageVersion())
 
-	_, latestVersion, err := ndb.getLatestVersion()
+	latestVersion, err := ndb.getLatestVersion()
 	require.NoError(t, err)
 
 	err = ndb.SetFastStorageVersionToBatch(latestVersion)
@@ -115,7 +113,7 @@ func TestSetStorageVersion_DBFailure_OldKept(t *testing.T) {
 	batchMock.EXPECT().GetByteSize().Return(100, nil).Times(1)
 	batchMock.EXPECT().Set(metadataKeyFormat.Key([]byte(storageVersionKey)), []byte(fastStorageVersionValue+fastStorageVersionDelimiter+strconv.Itoa(expectedFastCacheVersion))).Return(errors.New(expectedErrorMsg)).Times(1)
 
-	ndb := newNodeDB(dbMock, 0, DefaultOptions(), NewNopLogger())
+	ndb := newNodeDB(dbMock, 0, DefaultOptions(), log.NewNopLogger())
 	require.Equal(t, defaultStorageVersionValue, ndb.getStorageVersion())
 
 	err := ndb.SetFastStorageVersionToBatch(int64(expectedFastCacheVersion))
@@ -136,7 +134,7 @@ func TestSetStorageVersion_InvalidVersionFailure_OldKept(t *testing.T) {
 	dbMock.EXPECT().Get(gomock.Any()).Return([]byte(invalidStorageVersion), nil).Times(1)
 	dbMock.EXPECT().NewBatchWithSize(gomock.Any()).Return(batchMock).Times(1)
 
-	ndb := newNodeDB(dbMock, 0, DefaultOptions(), NewNopLogger())
+	ndb := newNodeDB(dbMock, 0, DefaultOptions(), log.NewNopLogger())
 	require.Equal(t, invalidStorageVersion, ndb.getStorageVersion())
 
 	err := ndb.SetFastStorageVersionToBatch(0)
@@ -146,8 +144,8 @@ func TestSetStorageVersion_InvalidVersionFailure_OldKept(t *testing.T) {
 }
 
 func TestSetStorageVersion_FastVersionFirst_VersionAppended(t *testing.T) {
-	db := dbm.NewMemDB()
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
+	db := db.NewMemDB()
+	ndb := newNodeDB(db, 0, DefaultOptions(), log.NewNopLogger())
 	ndb.storageVersion = fastStorageVersionValue
 	ndb.latestVersion = 100
 
@@ -157,8 +155,8 @@ func TestSetStorageVersion_FastVersionFirst_VersionAppended(t *testing.T) {
 }
 
 func TestSetStorageVersion_FastVersionSecond_VersionAppended(t *testing.T) {
-	db := dbm.NewMemDB()
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
+	db := db.NewMemDB()
+	ndb := newNodeDB(db, 0, DefaultOptions(), log.NewNopLogger())
 	ndb.latestVersion = 100
 
 	storageVersionBytes := []byte(fastStorageVersionValue)
@@ -171,8 +169,8 @@ func TestSetStorageVersion_FastVersionSecond_VersionAppended(t *testing.T) {
 }
 
 func TestSetStorageVersion_SameVersionTwice(t *testing.T) {
-	db := dbm.NewMemDB()
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
+	db := db.NewMemDB()
+	ndb := newNodeDB(db, 0, DefaultOptions(), log.NewNopLogger())
 	ndb.latestVersion = 100
 
 	storageVersionBytes := []byte(fastStorageVersionValue)
@@ -191,8 +189,8 @@ func TestSetStorageVersion_SameVersionTwice(t *testing.T) {
 
 // Test case where version is incorrect and has some extra garbage at the end
 func TestShouldForceFastStorageUpdate_DefaultVersion_True(t *testing.T) {
-	db := dbm.NewMemDB()
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
+	db := db.NewMemDB()
+	ndb := newNodeDB(db, 0, DefaultOptions(), log.NewNopLogger())
 	ndb.storageVersion = defaultStorageVersionValue
 	ndb.latestVersion = 100
 
@@ -202,8 +200,8 @@ func TestShouldForceFastStorageUpdate_DefaultVersion_True(t *testing.T) {
 }
 
 func TestShouldForceFastStorageUpdate_FastVersion_Greater_True(t *testing.T) {
-	db := dbm.NewMemDB()
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
+	db := db.NewMemDB()
+	ndb := newNodeDB(db, 0, DefaultOptions(), log.NewNopLogger())
 	ndb.latestVersion = 100
 	ndb.storageVersion = fastStorageVersionValue + fastStorageVersionDelimiter + strconv.Itoa(int(ndb.latestVersion+1))
 
@@ -213,8 +211,8 @@ func TestShouldForceFastStorageUpdate_FastVersion_Greater_True(t *testing.T) {
 }
 
 func TestShouldForceFastStorageUpdate_FastVersion_Smaller_True(t *testing.T) {
-	db := dbm.NewMemDB()
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
+	db := db.NewMemDB()
+	ndb := newNodeDB(db, 0, DefaultOptions(), log.NewNopLogger())
 	ndb.latestVersion = 100
 	ndb.storageVersion = fastStorageVersionValue + fastStorageVersionDelimiter + strconv.Itoa(int(ndb.latestVersion-1))
 
@@ -224,8 +222,8 @@ func TestShouldForceFastStorageUpdate_FastVersion_Smaller_True(t *testing.T) {
 }
 
 func TestShouldForceFastStorageUpdate_FastVersion_Match_False(t *testing.T) {
-	db := dbm.NewMemDB()
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
+	db := db.NewMemDB()
+	ndb := newNodeDB(db, 0, DefaultOptions(), log.NewNopLogger())
 	ndb.latestVersion = 100
 	ndb.storageVersion = fastStorageVersionValue + fastStorageVersionDelimiter + strconv.Itoa(int(ndb.latestVersion))
 
@@ -235,8 +233,8 @@ func TestShouldForceFastStorageUpdate_FastVersion_Match_False(t *testing.T) {
 }
 
 func TestIsFastStorageEnabled_True(t *testing.T) {
-	db := dbm.NewMemDB()
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
+	db := db.NewMemDB()
+	ndb := newNodeDB(db, 0, DefaultOptions(), log.NewNopLogger())
 	ndb.latestVersion = 100
 	ndb.storageVersion = fastStorageVersionValue + fastStorageVersionDelimiter + strconv.Itoa(int(ndb.latestVersion))
 
@@ -244,8 +242,8 @@ func TestIsFastStorageEnabled_True(t *testing.T) {
 }
 
 func TestIsFastStorageEnabled_False(t *testing.T) {
-	db := dbm.NewMemDB()
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
+	db := db.NewMemDB()
+	ndb := newNodeDB(db, 0, DefaultOptions(), log.NewNopLogger())
 	ndb.latestVersion = 100
 	ndb.storageVersion = defaultStorageVersionValue
 
@@ -281,7 +279,7 @@ func TestTraverseNodes(t *testing.T) {
 			return err
 		}
 		if actualNode.String() != node.String() {
-			return errors.New("found unexpected node")
+			return fmt.Errorf("found unexpected node")
 		}
 		count++
 		return nil
@@ -381,8 +379,8 @@ func TestNodeDB_traverseOrphans(t *testing.T) {
 }
 
 func makeAndPopulateMutableTree(tb testing.TB) *MutableTree {
-	memDB := dbm.NewMemDB()
-	tree := NewMutableTree(memDB, 0, false, NewNopLogger(), InitialVersionOption(9))
+	memDB := db.NewMemDB()
+	tree := NewMutableTree(memDB, 0, false, log.NewNopLogger(), InitialVersionOption(9))
 
 	for i := 0; i < 1e4; i++ {
 		buf := make([]byte, 0, (i/255)+1)
@@ -399,15 +397,15 @@ func makeAndPopulateMutableTree(tb testing.TB) *MutableTree {
 func TestDeleteVersionsFromNoDeadlock(t *testing.T) {
 	const expectedVersion = fastStorageVersionValue
 
-	db := dbm.NewMemDB()
+	db := db.NewMemDB()
 
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
+	ndb := newNodeDB(db, 0, DefaultOptions(), log.NewNopLogger())
 	require.Equal(t, defaultStorageVersionValue, ndb.getStorageVersion())
 
 	err := ndb.SetFastStorageVersionToBatch(ndb.latestVersion)
 	require.NoError(t, err)
 
-	_, latestVersion, err := ndb.getLatestVersion()
+	latestVersion, err := ndb.getLatestVersion()
 	require.NoError(t, err)
 	require.Equal(t, expectedVersion+fastStorageVersionDelimiter+strconv.Itoa(int(latestVersion)), ndb.getStorageVersion())
 	require.NoError(t, ndb.batch.Write())
@@ -438,199 +436,4 @@ func TestDeleteVersionsFromNoDeadlock(t *testing.T) {
 	ndb.mtx.Unlock() // Since TryLock passed, the lock is now solely being held by us.
 	require.Error(t, err, "")
 	require.Contains(t, err.Error(), fmt.Sprintf("unable to delete version %v with 2 active readers", targetVersion+2))
-}
-
-func TestCloseNodeDB(t *testing.T) {
-	db := dbm.NewMemDB()
-	defer db.Close()
-	opts := DefaultOptions()
-	opts.AsyncPruning = true
-	ndb := newNodeDB(db, 0, opts, NewNopLogger())
-	require.NoError(t, ndb.Close())
-	require.NoError(t, ndb.Close()) // must not block or fail on second call
-}
-
-func TestGetFirstNonLegacyVersion(t *testing.T) {
-	db := dbm.NewMemDB()
-	ndb := newNodeDB(db, 0, DefaultOptions(), NewNopLogger())
-
-	// Test case 1: Empty database
-	firstVersion, err := ndb.getFirstNonLegacyVersion()
-	require.NoError(t, err)
-	require.Equal(t, int64(0), firstVersion)
-
-	// Test case 2: Database with only legacy versions
-	// Create a legacy version at version 1
-	legacyRoot := GetRootKey(1)
-	require.NoError(t, ndb.batch.Set(ndb.legacyRootKey(1), legacyRoot))
-	require.NoError(t, ndb.batch.Write())
-
-	firstVersion, err = ndb.getFirstNonLegacyVersion()
-	require.NoError(t, err)
-	require.Equal(t, int64(0), firstVersion)
-
-	// Test case 3: Database with both legacy and non-legacy versions
-	// Create a non-legacy version at version 2
-	nonLegacyRoot := GetRootKey(2)
-	require.NoError(t, ndb.batch.Set(ndb.nodeKey(nonLegacyRoot), []byte{}))
-	require.NoError(t, ndb.batch.Write())
-
-	firstVersion, err = ndb.getFirstNonLegacyVersion()
-	require.NoError(t, err)
-	require.Equal(t, int64(2), firstVersion)
-
-	// Test case 4: Database with multiple non-legacy versions
-	// Create another non-legacy version at version 3
-	nonLegacyRoot3 := GetRootKey(3)
-	require.NoError(t, ndb.batch.Set(ndb.nodeKey(nonLegacyRoot3), []byte{}))
-	require.NoError(t, ndb.batch.Write())
-
-	firstVersion, err = ndb.getFirstNonLegacyVersion()
-	require.NoError(t, err)
-	require.Equal(t, int64(2), firstVersion) // Should still return the first non-legacy version
-}
-
-// TestNodeDB_ReadAfterFastNodeDelete is a regression test for a race condition
-// when a delete operation followed by a concurrent read repopulates the cache
-// with the old DB value.
-func TestNodeDB_ReadAfterFastNodeDelete(t *testing.T) {
-	attempts := 10_000
-	for i := 0; i < attempts; i++ {
-		tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
-
-		key := []byte("alice-balance")
-		_, err := tree.Set(key, []byte("100"))
-		require.NoError(t, err)
-		// a second key to keep tree root non-nil after removing the target
-		_, err = tree.Set([]byte("bob-balance"), []byte("200"))
-		require.NoError(t, err)
-
-		// save version and snapshot
-		_, version, err := tree.SaveVersion()
-		require.NoError(t, err)
-		snapshot, err := tree.GetImmutable(version)
-		require.NoError(t, err)
-
-		// delete the key
-		_, removed, err := tree.Remove(key)
-		require.NoError(t, err)
-		require.True(t, removed)
-
-		// simulate rpc queries, concurrent reads query for the deleted key,
-		// repopulating the cache with stale data
-		done := make(chan struct{})
-		var wg sync.WaitGroup
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				select {
-				case <-done:
-					return
-				default:
-					_, _ = snapshot.Get(key)
-				}
-			}
-		}()
-
-		// save the version, we should never see the deleted key now
-		_, _, err = tree.SaveVersion()
-		require.NoError(t, err)
-
-		close(done)
-		wg.Wait()
-
-		got, err := tree.Get(key)
-		require.NoError(t, err)
-		require.Nilf(t, got,
-			"iteration %d: deleted key should be nil after SaveVersion, got %s", i, got)
-	}
-}
-
-// TestNodeDB_ReadAfterFastNodeSetAndEvict is a regression test for a race
-// condition when a set operation followed by LRU eviction during followed by a
-// concurrent read repopulates the cache with the old DB value.
-func TestNodeDB_ReadAfterFastNodeSetAndEvict(t *testing.T) {
-	const (
-		numTargetKeys = 100_000
-		numNewKeys    = 10_000
-	)
-
-	for i := 0; i < 3; i++ {
-		// we use a high flush threshold here to increase the timing window to
-		// make this reproducible within a test without it taking too long. the
-		// flush threshold prevents BatchWithFlusher from writing to db
-		// mid-loop during saveFastNodeAdditions
-		opts := []Option{FlushThresholdOption(1 << 30)}
-		tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger(), opts...)
-
-		// fill the fast node cache with 100k keys (max size is hardcoded to
-		// 100k)
-		targetKeys := make([][]byte, numTargetKeys)
-		for j := range numTargetKeys {
-			targetKeys[j] = []byte(fmt.Sprintf("target-%04d", j))
-			_, err := tree.Set(targetKeys[j], []byte("old"))
-			require.NoError(t, err)
-		}
-
-		// save version and snapshot
-		_, version, err := tree.SaveVersion()
-		require.NoError(t, err)
-		snapshot, err := tree.GetImmutable(version)
-		require.NoError(t, err)
-
-		// set all keys to new value
-		for _, key := range targetKeys {
-			_, err = tree.Set(key, []byte("new"))
-			require.NoError(t, err)
-		}
-
-		for j := 0; j < numNewKeys; j++ {
-			// note that we save keys in lexographical order, so we need the
-			// pad keys to sort after the target keys so (pad keys start with
-			// z), that way we save target keys, and then zapds evict them from
-			// the cache
-			_, err = tree.Set([]byte(fmt.Sprintf("zpad-%06d", j)), []byte("x"))
-			require.NoError(t, err)
-		}
-
-		// simulate rpc queries, concurrent reads query for target keys. this
-		// will cause fast node cache misses for target keys that were evicted,
-		// and bring back up stale values from the tree back into the cache.
-		done := make(chan struct{})
-		var wg sync.WaitGroup
-		for g := 0; g < runtime.NumCPU(); g++ {
-			wg.Add(1)
-			go func(seed int) {
-				defer wg.Done()
-				rng := rand.New(rand.NewSource(int64(seed)))
-				for {
-					select {
-					case <-done:
-						return
-					default:
-						_, _ = snapshot.Get(targetKeys[rng.Intn(numTargetKeys)])
-					}
-				}
-			}(g)
-		}
-
-		// save the tree, all sets should now persist and we should never see
-		// 'old' values for target keys
-		_, _, err = tree.SaveVersion()
-		require.NoError(t, err)
-
-		close(done)
-		wg.Wait()
-
-		// check all target keys, ensure that they have the updated value
-		for _, key := range targetKeys {
-			got, err := tree.Get(key)
-			require.NoError(t, err)
-			require.Equalf(
-				t, "new", string(got),
-				"iteration %d, key %s: expected new, got %s (stale cache)", i, key, got,
-			)
-		}
-	}
 }

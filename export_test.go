@@ -1,21 +1,21 @@
 package iavl
 
 import (
-	"errors"
 	"math"
 	"math/rand"
 	"testing"
 
+	"cosmossdk.io/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	dbm "github.com/cosmos/iavl/db"
+	db "github.com/cosmos/cosmos-db"
 )
 
 // setupExportTreeBasic sets up a basic tree with a handful of
 // create/update/delete operations over a few versions.
 func setupExportTreeBasic(t require.TestingT) *ImmutableTree {
-	tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+	tree := NewMutableTree(db.NewMemDB(), 0, false, log.NewNopLogger())
 
 	_, err := tree.Set([]byte("x"), []byte{255})
 	require.NoError(t, err)
@@ -74,7 +74,7 @@ func setupExportTreeRandom(t *testing.T) *ImmutableTree {
 	)
 
 	r := rand.New(rand.NewSource(randSeed))
-	tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+	tree := NewMutableTree(db.NewMemDB(), 0, false, log.NewNopLogger())
 
 	var version int64
 	keys := make([][]byte, 0, versionOps)
@@ -134,7 +134,7 @@ func setupExportTreeSized(t require.TestingT, treeSize int) *ImmutableTree {
 	)
 
 	r := rand.New(rand.NewSource(randSeed))
-	tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+	tree := NewMutableTree(db.NewMemDB(), 0, false, log.NewNopLogger())
 
 	for i := 0; i < treeSize; i++ {
 		key := make([]byte, keySize)
@@ -181,7 +181,7 @@ func TestExporter(t *testing.T) {
 	defer exporter.Close()
 	for {
 		node, err := exporter.Next()
-		if errors.Is(err, ErrorExportDone) {
+		if err == ErrorExportDone {
 			break
 		}
 		require.NoError(t, err)
@@ -216,7 +216,7 @@ func TestExporterCompress(t *testing.T) {
 	exporter := NewCompressExporter(innerExporter)
 	for {
 		node, err := exporter.Next()
-		if errors.Is(err, ErrorExportDone) {
+		if err == ErrorExportDone {
 			break
 		}
 		require.NoError(t, err)
@@ -228,7 +228,7 @@ func TestExporterCompress(t *testing.T) {
 
 func TestExporter_Import(t *testing.T) {
 	testcases := map[string]*ImmutableTree{
-		"empty tree": NewImmutableTree(dbm.NewMemDB(), 0, false, NewNopLogger()),
+		"empty tree": NewImmutableTree(db.NewMemDB(), 0, false, log.NewNopLogger()),
 		"basic tree": setupExportTreeBasic(t),
 	}
 	if !testing.Short() {
@@ -255,7 +255,7 @@ func TestExporter_Import(t *testing.T) {
 					exporter = NewCompressExporter(innerExporter)
 				}
 
-				newTree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+				newTree := NewMutableTree(db.NewMemDB(), 0, false, log.NewNopLogger())
 				innerImporter, err := newTree.Import(tree.Version())
 				require.NoError(t, err)
 				defer innerImporter.Close()
@@ -267,7 +267,7 @@ func TestExporter_Import(t *testing.T) {
 
 				for {
 					item, err := exporter.Next()
-					if errors.Is(err, ErrorExportDone) {
+					if err == ErrorExportDone {
 						err = innerImporter.Commit()
 						require.NoError(t, err)
 						break
@@ -323,7 +323,7 @@ func TestExporter_Close(t *testing.T) {
 }
 
 func TestExporter_DeleteVersionErrors(t *testing.T) {
-	tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+	tree := NewMutableTree(db.NewMemDB(), 0, false, log.NewNopLogger())
 
 	_, err := tree.Set([]byte("a"), []byte{1})
 	require.NoError(t, err)
@@ -366,7 +366,7 @@ func BenchmarkExport(b *testing.B) {
 		require.NoError(b, err)
 		for {
 			_, err := exporter.Next()
-			if errors.Is(err, ErrorExportDone) {
+			if err == ErrorExportDone {
 				break
 			} else if err != nil {
 				b.Error(err)

@@ -51,7 +51,9 @@ func Cyan(args ...interface{}) string {
 func ColoredBytes(data []byte, textColor, bytesColor func(...interface{}) string) string {
 	colors := os.Getenv("TENDERMINT_IAVL_COLORS_ON")
 	if colors == "" {
-		return string(data)
+		for _, b := range data {
+			return string(b)
+		}
 	}
 	s := ""
 	for _, b := range data {

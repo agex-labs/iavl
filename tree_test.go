@@ -12,11 +12,11 @@ import (
 	"strconv"
 	"testing"
 
-	corestore "cosmossdk.io/core/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	dbm "github.com/cosmos/iavl/db"
+	"cosmossdk.io/log"
+	dbm "github.com/cosmos/cosmos-db"
 	iavlrand "github.com/cosmos/iavl/internal/rand"
 )
 
@@ -34,9 +34,9 @@ func SetupTest() {
 	flag.Parse()
 }
 
-func getTestDB() (corestore.KVStoreWithBatch, func()) {
+func getTestDB() (dbm.DB, func()) {
 	if testLevelDB {
-		d, err := dbm.NewGoLevelDB("test", ".")
+		d, err := dbm.NewGoLevelDB("test", ".", nil)
 		if err != nil {
 			panic(err)
 		}
@@ -54,7 +54,7 @@ func TestVersionedRandomTree(t *testing.T) {
 	d, closeDB := getTestDB()
 	defer closeDB()
 
-	tree := NewMutableTree(d, 100, false, NewNopLogger())
+	tree := NewMutableTree(d, 100, false, log.NewNopLogger())
 	versions := 50
 	keysPerVersion := 30
 
@@ -130,7 +130,7 @@ func TestTreeHash(t *testing.T) {
 	require.Len(t, expectHashes, versions, "must have expected hashes for all versions")
 
 	r := rand.New(rand.NewSource(randSeed))
-	tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+	tree := NewMutableTree(dbm.NewMemDB(), 0, false, log.NewNopLogger())
 
 	keys := make([][]byte, 0, versionOps)
 	for i := 0; i < versions; i++ {
@@ -180,7 +180,7 @@ func TestVersionedRandomTreeSmallKeys(t *testing.T) {
 	d, closeDB := getTestDB()
 	defer closeDB()
 
-	tree := NewMutableTree(d, 100, false, NewNopLogger())
+	tree := NewMutableTree(d, 100, false, log.NewNopLogger())
 	singleVersionTree := getTestTree(0)
 	versions := 20
 	keysPerVersion := 50
@@ -228,7 +228,7 @@ func TestVersionedRandomTreeSmallKeysRandomDeletes(t *testing.T) {
 	d, closeDB := getTestDB()
 	defer closeDB()
 
-	tree := NewMutableTree(d, 100, false, NewNopLogger())
+	tree := NewMutableTree(d, 100, false, log.NewNopLogger())
 	singleVersionTree := getTestTree(0)
 	versions := 30
 	keysPerVersion := 50
@@ -319,7 +319,7 @@ func TestVersionedEmptyTree(t *testing.T) {
 	d, closeDB := getTestDB()
 	defer closeDB()
 
-	tree := NewMutableTree(d, 0, false, NewNopLogger())
+	tree := NewMutableTree(d, 0, false, log.NewNopLogger())
 
 	hash, v, err := tree.SaveVersion()
 	require.NoError(err)
@@ -359,7 +359,7 @@ func TestVersionedEmptyTree(t *testing.T) {
 	tree.Set([]byte("k"), []byte("v"))
 
 	// Now reload the tree.
-	tree = NewMutableTree(d, 0, false, NewNopLogger())
+	tree = NewMutableTree(d, 0, false, log.NewNopLogger())
 	tree.Load()
 
 	require.False(tree.VersionExists(1))
@@ -375,7 +375,7 @@ func TestVersionedTree(t *testing.T) {
 	d, closeDB := getTestDB()
 	defer closeDB()
 
-	tree := NewMutableTree(d, 0, false, NewNopLogger())
+	tree := NewMutableTree(d, 0, false, log.NewNopLogger())
 
 	// We start with empty database.
 	require.Equal(0, tree.ndb.size())
@@ -425,7 +425,7 @@ func TestVersionedTree(t *testing.T) {
 
 	// Recreate a new tree and load it, to make sure it works in this
 	// scenario.
-	tree = NewMutableTree(d, 100, false, NewNopLogger())
+	tree = NewMutableTree(d, 100, false, log.NewNopLogger())
 	_, err = tree.Load()
 	require.NoError(err)
 
@@ -478,7 +478,7 @@ func TestVersionedTree(t *testing.T) {
 	require.EqualValues(hash3, hash4)
 	require.NotNil(hash4)
 
-	tree = NewMutableTree(d, 100, false, NewNopLogger())
+	tree = NewMutableTree(d, 100, false, log.NewNopLogger())
 	_, err = tree.Load()
 	require.NoError(err)
 
@@ -593,7 +593,7 @@ func TestVersionedTreeVersionDeletingEfficiency(t *testing.T) {
 	d, closeDB := getTestDB()
 	defer closeDB()
 
-	tree := NewMutableTree(d, 0, false, NewNopLogger())
+	tree := NewMutableTree(d, 0, false, log.NewNopLogger())
 
 	tree.Set([]byte("key0"), []byte("val0"))
 	tree.Set([]byte("key1"), []byte("val0"))
@@ -685,7 +685,7 @@ func TestVersionedTreeSpecialCase(t *testing.T) {
 	d, closeDB := getTestDB()
 	defer closeDB()
 
-	tree := NewMutableTree(d, 0, false, NewNopLogger())
+	tree := NewMutableTree(d, 0, false, log.NewNopLogger())
 
 	tree.Set([]byte("key1"), []byte("val0"))
 	tree.Set([]byte("key2"), []byte("val0"))
@@ -709,7 +709,7 @@ func TestVersionedTreeSpecialCase2(t *testing.T) {
 	require := require.New(t)
 
 	d := dbm.NewMemDB()
-	tree := NewMutableTree(d, 100, false, NewNopLogger())
+	tree := NewMutableTree(d, 100, false, log.NewNopLogger())
 
 	tree.Set([]byte("key1"), []byte("val0"))
 	tree.Set([]byte("key2"), []byte("val0"))
@@ -722,7 +722,7 @@ func TestVersionedTreeSpecialCase2(t *testing.T) {
 	tree.Set([]byte("key2"), []byte("val2"))
 	tree.SaveVersion()
 
-	tree = NewMutableTree(d, 100, false, NewNopLogger())
+	tree = NewMutableTree(d, 100, false, log.NewNopLogger())
 	_, err := tree.Load()
 	require.NoError(err)
 
@@ -766,7 +766,7 @@ func TestVersionedTreeSpecialCase3(t *testing.T) {
 func TestVersionedTreeSaveAndLoad(t *testing.T) {
 	require := require.New(t)
 	d := dbm.NewMemDB()
-	tree := NewMutableTree(d, 0, false, NewNopLogger())
+	tree := NewMutableTree(d, 0, false, log.NewNopLogger())
 
 	// Loading with an empty root is a no-op.
 	tree.Load()
@@ -790,7 +790,7 @@ func TestVersionedTreeSaveAndLoad(t *testing.T) {
 	require.Equal(int64(6), tree.Version())
 
 	// Reload the tree, to test that roots and orphans are properly loaded.
-	ntree := NewMutableTree(d, 0, false, NewNopLogger())
+	ntree := NewMutableTree(d, 0, false, log.NewNopLogger())
 	ntree.Load()
 
 	require.False(ntree.IsEmpty())
@@ -866,7 +866,7 @@ func TestVersionedCheckpointsSpecialCase(t *testing.T) {
 	require.Equal([]byte("val1"), val)
 }
 
-func TestVersionedCheckpointsSpecialCase2(_ *testing.T) {
+func TestVersionedCheckpointsSpecialCase2(t *testing.T) {
 	tree := getTestTree(0)
 
 	tree.Set([]byte("U"), []byte("XamDUtiJ"))
@@ -886,7 +886,7 @@ func TestVersionedCheckpointsSpecialCase2(_ *testing.T) {
 	tree.DeleteVersionsTo(2)
 }
 
-func TestVersionedCheckpointsSpecialCase3(_ *testing.T) {
+func TestVersionedCheckpointsSpecialCase3(t *testing.T) {
 	tree := getTestTree(0)
 
 	tree.Set([]byte("n"), []byte("2wUCUs8q"))
@@ -907,7 +907,7 @@ func TestVersionedCheckpointsSpecialCase3(_ *testing.T) {
 }
 
 func TestVersionedCheckpointsSpecialCase4(t *testing.T) {
-	tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+	tree := NewMutableTree(dbm.NewMemDB(), 0, false, log.NewNopLogger())
 
 	tree.Set([]byte("U"), []byte("XamDUtiJ"))
 	tree.Set([]byte("A"), []byte("UkZBuYIU"))
@@ -942,7 +942,7 @@ func TestVersionedCheckpointsSpecialCase4(t *testing.T) {
 	require.Nil(t, val)
 }
 
-func TestVersionedCheckpointsSpecialCase5(_ *testing.T) {
+func TestVersionedCheckpointsSpecialCase5(t *testing.T) {
 	tree := getTestTree(0)
 
 	tree.Set([]byte("R"), []byte("ygZlIzeW"))
@@ -959,7 +959,7 @@ func TestVersionedCheckpointsSpecialCase5(_ *testing.T) {
 	tree.GetVersioned([]byte("R"), 2)
 }
 
-func TestVersionedCheckpointsSpecialCase6(_ *testing.T) {
+func TestVersionedCheckpointsSpecialCase6(t *testing.T) {
 	tree := getTestTree(0)
 
 	tree.Set([]byte("Y"), []byte("MW79JQeV"))
@@ -991,7 +991,7 @@ func TestVersionedCheckpointsSpecialCase6(_ *testing.T) {
 	tree.GetVersioned([]byte("4"), 1)
 }
 
-func TestVersionedCheckpointsSpecialCase7(_ *testing.T) {
+func TestVersionedCheckpointsSpecialCase7(t *testing.T) {
 	tree := getTestTree(100)
 
 	tree.Set([]byte("n"), []byte("OtqD3nyn"))
@@ -1026,7 +1026,7 @@ func TestVersionedCheckpointsSpecialCase7(_ *testing.T) {
 
 func TestVersionedTreeEfficiency(t *testing.T) {
 	require := require.New(t)
-	tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+	tree := NewMutableTree(dbm.NewMemDB(), 0, false, log.NewNopLogger())
 	versions := 20
 	keysPerVersion := 100
 	keysAddedPerVersion := map[int]int{}
@@ -1154,7 +1154,7 @@ func TestOrphans(t *testing.T) {
 	// Then randomly delete versions other than the first and last until only those two remain
 	// Any remaining orphan nodes should either have fromVersion == firstVersion || toVersion == lastVersion
 	require := require.New(t)
-	tree := NewMutableTree(dbm.NewMemDB(), 100, false, NewNopLogger())
+	tree := NewMutableTree(dbm.NewMemDB(), 100, false, log.NewNopLogger())
 
 	NUMVERSIONS := 100
 	NUMUPDATES := 100
@@ -1305,7 +1305,7 @@ func TestOverwrite(t *testing.T) {
 	require := require.New(t)
 
 	mdb := dbm.NewMemDB()
-	tree := NewMutableTree(mdb, 0, false, NewNopLogger())
+	tree := NewMutableTree(mdb, 0, false, log.NewNopLogger())
 
 	// Set one kv pair and save version 1
 	tree.Set([]byte("key1"), []byte("value1"))
@@ -1318,7 +1318,7 @@ func TestOverwrite(t *testing.T) {
 	require.NoError(err, "SaveVersion should not fail")
 
 	// Reload tree at version 1
-	tree = NewMutableTree(mdb, 0, false, NewNopLogger())
+	tree = NewMutableTree(mdb, 0, false, log.NewNopLogger())
 	_, err = tree.LoadVersion(int64(1))
 	require.NoError(err, "LoadVersion should not fail")
 
@@ -1337,7 +1337,7 @@ func TestOverwriteEmpty(t *testing.T) {
 	require := require.New(t)
 
 	mdb := dbm.NewMemDB()
-	tree := NewMutableTree(mdb, 0, false, NewNopLogger())
+	tree := NewMutableTree(mdb, 0, false, log.NewNopLogger())
 
 	// Save empty version 1
 	_, _, err := tree.SaveVersion()
@@ -1371,7 +1371,7 @@ func TestLoadVersionForOverwriting(t *testing.T) {
 	require := require.New(t)
 
 	mdb := dbm.NewMemDB()
-	tree := NewMutableTree(mdb, 0, false, NewNopLogger())
+	tree := NewMutableTree(mdb, 0, false, log.NewNopLogger())
 
 	maxLength := 100
 	for count := 1; count <= maxLength; count++ {
@@ -1382,10 +1382,10 @@ func TestLoadVersionForOverwriting(t *testing.T) {
 		require.NoError(err, "SaveVersion should not fail")
 	}
 
-	tree = NewMutableTree(mdb, 0, false, NewNopLogger())
+	tree = NewMutableTree(mdb, 0, false, log.NewNopLogger())
 	require.Error(tree.LoadVersionForOverwriting(int64(maxLength * 2)))
 
-	tree = NewMutableTree(mdb, 0, false, NewNopLogger())
+	tree = NewMutableTree(mdb, 0, false, log.NewNopLogger())
 	err := tree.LoadVersionForOverwriting(int64(maxLength / 2))
 	require.NoError(err, "LoadVersion should not fail")
 
@@ -1408,7 +1408,7 @@ func TestLoadVersionForOverwriting(t *testing.T) {
 	require.NoError(err, "SaveVersion should not fail, overwrite was allowed")
 
 	// Reload tree at version 50, the latest tree version is 52
-	tree = NewMutableTree(mdb, 0, false, NewNopLogger())
+	tree = NewMutableTree(mdb, 0, false, log.NewNopLogger())
 	_, err = tree.LoadVersion(int64(maxLength / 2))
 	require.NoError(err, "LoadVersion should not fail")
 
@@ -1437,14 +1437,14 @@ func BenchmarkTreeLoadAndDelete(b *testing.B) {
 	numVersions := 5000
 	numKeysPerVersion := 10
 
-	d, err := dbm.NewGoLevelDB("bench", ".")
+	d, err := dbm.NewGoLevelDB("bench", ".", nil)
 	if err != nil {
 		panic(err)
 	}
 	defer d.Close()
 	defer os.RemoveAll("./bench.db")
 
-	tree := NewMutableTree(d, 0, false, NewNopLogger())
+	tree := NewMutableTree(d, 0, false, log.NewNopLogger())
 	for v := 1; v < numVersions; v++ {
 		for i := 0; i < numKeysPerVersion; i++ {
 			tree.Set([]byte(iavlrand.RandStr(16)), iavlrand.RandBytes(32))
@@ -1455,7 +1455,7 @@ func BenchmarkTreeLoadAndDelete(b *testing.B) {
 	b.Run("LoadAndDelete", func(b *testing.B) {
 		for n := 0; n < b.N; n++ {
 			b.StopTimer()
-			tree = NewMutableTree(d, 0, false, NewNopLogger())
+			tree = NewMutableTree(d, 0, false, log.NewNopLogger())
 			require.NoError(b, err)
 			runtime.GC()
 			b.StartTimer()
@@ -1479,7 +1479,7 @@ func BenchmarkTreeLoadAndDelete(b *testing.B) {
 func TestLoadVersionForOverwritingCase2(t *testing.T) {
 	require := require.New(t)
 
-	tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+	tree := NewMutableTree(dbm.NewMemDB(), 0, false, log.NewNopLogger())
 
 	for i := byte(0); i < 20; i++ {
 		tree.Set([]byte{i}, []byte{i})
@@ -1541,7 +1541,7 @@ func TestLoadVersionForOverwritingCase2(t *testing.T) {
 func TestLoadVersionForOverwritingCase3(t *testing.T) {
 	require := require.New(t)
 
-	tree := NewMutableTree(dbm.NewMemDB(), 0, false, NewNopLogger())
+	tree := NewMutableTree(dbm.NewMemDB(), 0, false, log.NewNopLogger())
 
 	for i := byte(0); i < 20; i++ {
 		tree.Set([]byte{i}, []byte{i})
@@ -1666,11 +1666,12 @@ func TestGetWithIndex_ImmutableTree(t *testing.T) {
 }
 
 func Benchmark_GetWithIndex(b *testing.B) {
-	db := dbm.NewMemDB()
+	db, err := dbm.NewDB("test", dbm.MemDBBackend, "")
+	require.NoError(b, err)
 
 	const numKeyVals = 100000
 
-	t := NewMutableTree(db, numKeyVals, false, NewNopLogger())
+	t := NewMutableTree(db, numKeyVals, false, log.NewNopLogger())
 
 	keys := make([][]byte, 0, numKeyVals)
 
@@ -1679,7 +1680,7 @@ func Benchmark_GetWithIndex(b *testing.B) {
 		keys = append(keys, key)
 		t.Set(key, iavlrand.RandBytes(10))
 	}
-	_, _, err := t.SaveVersion()
+	_, _, err = t.SaveVersion()
 	require.NoError(b, err)
 
 	b.ReportAllocs()
@@ -1716,17 +1717,18 @@ func Benchmark_GetWithIndex(b *testing.B) {
 }
 
 func Benchmark_GetByIndex(b *testing.B) {
-	db := dbm.NewMemDB()
+	db, err := dbm.NewDB("test", dbm.MemDBBackend, "")
+	require.NoError(b, err)
 
 	const numKeyVals = 100000
 
-	t := NewMutableTree(db, numKeyVals, false, NewNopLogger())
+	t := NewMutableTree(db, numKeyVals, false, log.NewNopLogger())
 
 	for i := 0; i < numKeyVals; i++ {
 		key := iavlrand.RandBytes(10)
 		t.Set(key, iavlrand.RandBytes(10))
 	}
-	_, _, err := t.SaveVersion()
+	_, _, err = t.SaveVersion()
 	require.NoError(b, err)
 
 	b.ReportAllocs()
@@ -1767,10 +1769,10 @@ func TestNodeCacheStatisic(t *testing.T) {
 	const numKeyVals = 100000
 	testcases := map[string]struct {
 		cacheSize              int
-		expectFastCacheHitCnt  uint64
-		expectFastCacheMissCnt uint64
-		expectCacheHitCnt      uint64
-		expectCacheMissCnt     uint64
+		expectFastCacheHitCnt  int
+		expectFastCacheMissCnt int
+		expectCacheHitCnt      int
+		expectCacheMissCnt     int
 	}{
 		"with_cache": {
 			cacheSize:              numKeyVals,
@@ -1790,10 +1792,11 @@ func TestNodeCacheStatisic(t *testing.T) {
 
 	for name, tc := range testcases {
 		tc := tc
-		t.Run(name, func(_ *testing.T) {
+		t.Run(name, func(sub *testing.T) {
 			stat := &Statistics{}
-			db := dbm.NewMemDB()
-			mt := NewMutableTree(db, tc.cacheSize, false, NewNopLogger(), StatOption(stat))
+			db, err := dbm.NewDB("test", dbm.MemDBBackend, "")
+			require.NoError(t, err)
+			mt := NewMutableTree(db, tc.cacheSize, false, log.NewNopLogger(), StatOption(stat))
 
 			for i := 0; i < numKeyVals; i++ {
 				key := []byte(strconv.Itoa(i))
@@ -1811,21 +1814,22 @@ func TestNodeCacheStatisic(t *testing.T) {
 				require.NotNil(t, val)
 				require.NotEmpty(t, val)
 			}
-			require.Equal(t, tc.expectFastCacheHitCnt, stat.GetFastCacheHitCnt())
-			require.Equal(t, tc.expectFastCacheMissCnt, stat.GetFastCacheMissCnt())
-			require.Equal(t, tc.expectCacheHitCnt, stat.GetCacheHitCnt())
-			require.Equal(t, tc.expectCacheMissCnt, stat.GetCacheMissCnt())
+			require.Equal(t, tc.expectFastCacheHitCnt, int(stat.GetFastCacheHitCnt()))
+			require.Equal(t, tc.expectFastCacheMissCnt, int(stat.GetFastCacheMissCnt()))
+			require.Equal(t, tc.expectCacheHitCnt, int(stat.GetCacheHitCnt()))
+			require.Equal(t, tc.expectCacheMissCnt, int(stat.GetCacheMissCnt()))
 		})
 	}
 }
 
 func TestEmptyVersionDelete(t *testing.T) {
-	db := dbm.NewMemDB()
+	db, err := dbm.NewDB("test", "memdb", "")
+	require.NoError(t, err)
 	defer db.Close()
 
-	tree := NewMutableTree(db, 0, false, NewNopLogger())
+	tree := NewMutableTree(db, 0, false, log.NewNopLogger())
 
-	_, err := tree.Set([]byte("key1"), []byte("value1"))
+	_, err = tree.Set([]byte("key1"), []byte("value1"))
 	require.NoError(t, err)
 
 	toVersion := 10
@@ -1837,7 +1841,7 @@ func TestEmptyVersionDelete(t *testing.T) {
 	require.NoError(t, tree.DeleteVersionsTo(5))
 
 	// Load the tree from disk.
-	tree = NewMutableTree(db, 0, false, NewNopLogger())
+	tree = NewMutableTree(db, 0, false, log.NewNopLogger())
 	v, err := tree.Load()
 	require.NoError(t, err)
 	require.Equal(t, int64(toVersion), v)
@@ -1850,12 +1854,13 @@ func TestEmptyVersionDelete(t *testing.T) {
 }
 
 func TestReferenceRoot(t *testing.T) {
-	db := dbm.NewMemDB()
+	db, err := dbm.NewDB("test", "memdb", "")
+	require.NoError(t, err)
 	defer db.Close()
 
-	tree := NewMutableTree(db, 0, false, NewNopLogger())
+	tree := NewMutableTree(db, 0, false, log.NewNopLogger())
 
-	_, err := tree.Set([]byte("key1"), []byte("value1"))
+	_, err = tree.Set([]byte("key1"), []byte("value1"))
 	require.NoError(t, err)
 
 	_, err = tree.Set([]byte("key2"), []byte("value2"))
@@ -1871,8 +1876,8 @@ func TestReferenceRoot(t *testing.T) {
 	_, _, err = tree.SaveVersion()
 	require.NoError(t, err)
 
-	// Load the tree from disk.
-	tree = NewMutableTree(db, 0, false, NewNopLogger())
+	// load the tree from disk
+	tree = NewMutableTree(db, 0, false, log.NewNopLogger())
 	_, err = tree.Load()
 	require.NoError(t, err)
 	require.Equal(t, int64(2), tree.Version())
@@ -1881,9 +1886,9 @@ func TestReferenceRoot(t *testing.T) {
 	require.Equal(t, tree.root.key, []byte("key2"))
 
 	// test the reference root when pruning
-	db = dbm.NewMemDB()
+	db, err = dbm.NewDB("test", "memdb", "")
 	require.NoError(t, err)
-	tree = NewMutableTree(db, 0, false, NewNopLogger())
+	tree = NewMutableTree(db, 0, false, log.NewNopLogger())
 
 	_, err = tree.Set([]byte("key1"), []byte("value1"))
 	require.NoError(t, err)
@@ -1899,7 +1904,7 @@ func TestReferenceRoot(t *testing.T) {
 	require.NoError(t, err)
 
 	// load the tree from disk
-	tree = NewMutableTree(db, 0, false, NewNopLogger())
+	tree = NewMutableTree(db, 0, false, log.NewNopLogger())
 	_, err = tree.Load()
 	require.NoError(t, err)
 
@@ -1909,7 +1914,7 @@ func TestReferenceRoot(t *testing.T) {
 	require.NoError(t, err)
 
 	// load the tree from disk to check if the reference root is loaded correctly
-	tree = NewMutableTree(db, 0, false, NewNopLogger())
+	tree = NewMutableTree(db, 0, false, log.NewNopLogger())
 	_, err = tree.Load()
 	require.NoError(t, err)
 	_, err = tree.Set([]byte("key1"), []byte("value2"))
@@ -1917,17 +1922,18 @@ func TestReferenceRoot(t *testing.T) {
 }
 
 func TestWorkingHashWithInitialVersion(t *testing.T) {
-	db := dbm.NewMemDB()
+	db, err := dbm.NewDB("test", "memdb", "")
+	require.NoError(t, err)
 	defer db.Close()
 
-	initialVersion := uint64(100)
-	tree := NewMutableTree(db, 0, false, NewNopLogger())
-	tree.SetInitialVersion(initialVersion)
+	initialVersion := int64(100)
+	tree := NewMutableTree(db, 0, false, log.NewNopLogger())
+	tree.SetInitialVersion(uint64(initialVersion))
 
 	v := tree.WorkingVersion()
-	require.Equal(t, initialVersion, uint64(v)) //nolint: gosec // just for testing
+	require.Equal(t, initialVersion, v)
 
-	_, err := tree.Set([]byte("key1"), []byte("value1"))
+	_, err = tree.Set([]byte("key1"), []byte("value1"))
 	require.NoError(t, err)
 
 	workingHash := tree.WorkingHash()
@@ -1935,10 +1941,11 @@ func TestWorkingHashWithInitialVersion(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, commitHash, workingHash)
 
-	db = dbm.NewMemDB()
+	db, err = dbm.NewDB("test", "memdb", "")
+	require.NoError(t, err)
 
 	// without WorkingHash
-	tree = NewMutableTree(db, 0, false, NewNopLogger(), InitialVersionOption(initialVersion))
+	tree = NewMutableTree(db, 0, false, log.NewNopLogger(), InitialVersionOption(uint64(initialVersion)))
 
 	_, err = tree.Set([]byte("key1"), []byte("value1"))
 	require.NoError(t, err)

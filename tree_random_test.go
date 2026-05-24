@@ -4,15 +4,16 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math/rand"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
-	corestore "cosmossdk.io/core/store"
+	"cosmossdk.io/log"
 	"github.com/stretchr/testify/require"
 
-	dbm "github.com/cosmos/iavl/db"
+	db "github.com/cosmos/cosmos-db"
 	"github.com/cosmos/iavl/fastnode"
 )
 
@@ -67,7 +68,7 @@ func testRandomOperations(t *testing.T, randSeed int64) {
 	r := rand.New(rand.NewSource(randSeed))
 
 	// loadTree loads the last persisted version of a tree with random pruning settings.
-	loadTree := func(levelDB corestore.KVStoreWithBatch) (tree *MutableTree, version int64, _ *Options) { //nolint:unparam
+	loadTree := func(levelDB db.DB) (tree *MutableTree, version int64, _ *Options) { //nolint:unparam
 		var err error
 
 		sync := r.Float64() < syncChance
@@ -79,7 +80,7 @@ func testRandomOperations(t *testing.T, randSeed int64) {
 		if !(r.Float64() < cacheChance) {
 			cacheSize = 0
 		}
-		tree = NewMutableTree(levelDB, cacheSize, false, NewNopLogger(), SyncOption(sync))
+		tree = NewMutableTree(levelDB, cacheSize, false, log.NewNopLogger(), SyncOption(sync))
 		version, err = tree.Load()
 		require.NoError(t, err)
 		t.Logf("Loaded version %v (sync=%v cache=%v)", version, sync, cacheSize)
@@ -94,9 +95,11 @@ func testRandomOperations(t *testing.T, randSeed int64) {
 	}
 
 	// Use the same on-disk database for the entire run.
-	tempdir := t.TempDir()
+	tempdir, err := os.MkdirTemp("", "iavl")
+	require.NoError(t, err)
+	defer os.RemoveAll(tempdir)
 
-	levelDB, err := dbm.NewGoLevelDB("test", tempdir)
+	levelDB, err := db.NewGoLevelDB("leveldb", tempdir, nil)
 	require.NoError(t, err)
 
 	tree, version, _ := loadTree(levelDB)
@@ -240,7 +243,7 @@ func testRandomOperations(t *testing.T, randSeed int64) {
 	// data is left behind in the database.
 	prevVersion := tree.Version()
 	keys := [][]byte{}
-	_, err = tree.Iterate(func(key, _ []byte) bool {
+	_, err = tree.Iterate(func(key, value []byte) bool {
 		keys = append(keys, key)
 		return false
 	})
@@ -280,7 +283,7 @@ func assertEmptyDatabase(t *testing.T, tree *MutableTree) {
 
 	storageVersionValue, err := tree.ndb.db.Get([]byte(firstKey))
 	require.NoError(t, err)
-	_, latestVersion, err := tree.ndb.getLatestVersion()
+	latestVersion, err := tree.ndb.getLatestVersion()
 	require.NoError(t, err)
 	require.Equal(t, fastStorageVersionValue+fastStorageVersionDelimiter+strconv.Itoa(int(latestVersion)), string(storageVersionValue))
 
@@ -297,14 +300,14 @@ func assertOrphans(t *testing.T, tree *MutableTree, expected int) {
 }
 
 // Checks that a version is the maximum mirrored version.
-func assertMaxVersion(t *testing.T, _ *MutableTree, version int64, mirrors map[int64]map[string]string) {
-	maxVersion := int64(0)
+func assertMaxVersion(t *testing.T, tree *MutableTree, version int64, mirrors map[int64]map[string]string) { //nolint:unparam
+	max := int64(0)
 	for v := range mirrors {
-		if v > maxVersion {
-			maxVersion = v
+		if v > max {
+			max = v
 		}
 	}
-	require.Equal(t, maxVersion, version)
+	require.Equal(t, max, version)
 }
 
 // Checks that a mirror, optionally for a given version, matches the tree contents.
@@ -344,7 +347,7 @@ func assertMirror(t *testing.T, tree *MutableTree, mirror map[string]string, ver
 
 // Checks that fast node cache matches live state.
 func assertFastNodeCacheIsLive(t *testing.T, tree *MutableTree, mirror map[string]string, version int64) {
-	_, latestVersion, err := tree.ndb.getLatestVersion()
+	latestVersion, err := tree.ndb.getLatestVersion()
 	require.NoError(t, err)
 	if latestVersion != version {
 		// The fast node cache check should only be done to the latest version
@@ -361,7 +364,7 @@ func assertFastNodeCacheIsLive(t *testing.T, tree *MutableTree, mirror map[strin
 
 // Checks that fast nodes on disk match live state.
 func assertFastNodeDiskIsLive(t *testing.T, tree *MutableTree, mirror map[string]string, version int64) {
-	_, latestVersion, err := tree.ndb.getLatestVersion()
+	latestVersion, err := tree.ndb.getLatestVersion()
 	require.NoError(t, err)
 	if latestVersion != version {
 		// The fast node disk check should only be done to the latest version

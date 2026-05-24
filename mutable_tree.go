@@ -7,13 +7,17 @@ import (
 	"sort"
 	"sync"
 
-	corestore "cosmossdk.io/core/store"
+	log "cosmossdk.io/log"
+	dbm "github.com/cosmos/cosmos-db"
 
 	"github.com/cosmos/iavl/fastnode"
 	ibytes "github.com/cosmos/iavl/internal/bytes"
 )
 
 var (
+	// commitGap after upgrade/delete commitGap FastNodes when commit the batch
+	commitGap uint64 = 5000000
+
 	// ErrVersionDoesNotExist is returned if a requested version does not exist.
 	ErrVersionDoesNotExist = errors.New("version does not exist")
 
@@ -32,7 +36,7 @@ type Option func(*Options)
 //
 // The inner ImmutableTree should not be used directly by callers.
 type MutableTree struct {
-	logger Logger
+	logger log.Logger
 
 	*ImmutableTree                          // The current, working tree.
 	lastSaved                *ImmutableTree // The most recently saved tree.
@@ -40,13 +44,12 @@ type MutableTree struct {
 	unsavedFastNodeRemovals  *sync.Map      // map[string]interface{} FastNodes that have not yet been removed from disk
 	ndb                      *nodeDB
 	skipFastStorageUpgrade   bool // If true, the tree will work like no fast storage and always not upgrade fast storage
-	initialVersionSet        bool
 
 	mtx sync.Mutex
 }
 
 // NewMutableTree returns a new tree with the specified optional options.
-func NewMutableTree(db corestore.KVStoreWithBatch, cacheSize int, skipFastStorageUpgrade bool, lg Logger, options ...Option) *MutableTree {
+func NewMutableTree(db dbm.DB, cacheSize int, skipFastStorageUpgrade bool, lg log.Logger, options ...Option) *MutableTree {
 	opts := DefaultOptions()
 	for _, opt := range options {
 		opt(&opts)
@@ -63,20 +66,13 @@ func NewMutableTree(db corestore.KVStoreWithBatch, cacheSize int, skipFastStorag
 		unsavedFastNodeRemovals:  &sync.Map{},
 		ndb:                      ndb,
 		skipFastStorageUpgrade:   skipFastStorageUpgrade,
-		initialVersionSet:        opts.initialVersionSet,
 	}
 }
 
 // IsEmpty returns whether or not the tree has any keys. Only trees that are
 // not empty can be saved.
 func (tree *MutableTree) IsEmpty() bool {
-	return tree.Size() == 0
-}
-
-// GetLatestVersion returns the latest version of the tree.
-func (tree *MutableTree) GetLatestVersion() (int64, error) {
-	_, v, err := tree.ndb.getLatestVersion()
-	return v, err
+	return tree.ImmutableTree.Size() == 0
 }
 
 // VersionExists returns whether or not a version exists.
@@ -93,11 +89,8 @@ func (tree *MutableTree) VersionExists(version int64) bool {
 	if err != nil {
 		return false
 	}
-	found, latestVersion, err := tree.ndb.getLatestVersion()
+	latestVersion, err := tree.ndb.getLatestVersion()
 	if err != nil {
-		return false
-	}
-	if !found {
 		return false
 	}
 
@@ -110,7 +103,7 @@ func (tree *MutableTree) AvailableVersions() []int {
 	if err != nil {
 		return nil
 	}
-	_, latestVersion, err := tree.ndb.getLatestVersion()
+	latestVersion, err := tree.ndb.getLatestVersion()
 	if err != nil {
 		return nil
 	}
@@ -152,8 +145,8 @@ func (tree *MutableTree) WorkingHash() []byte {
 
 func (tree *MutableTree) WorkingVersion() int64 {
 	version := tree.version + 1
-	if version == 1 && tree.initialVersionSet {
-		version = int64(tree.ndb.opts.InitialVersion) // nolint:gosec // the integer version is always positive
+	if version == 1 && tree.ndb.opts.InitialVersion > 0 {
+		version = int64(tree.ndb.opts.InitialVersion)
 	}
 	return version
 }
@@ -238,7 +231,7 @@ func (tree *MutableTree) Iterate(fn func(key []byte, value []byte) bool) (stoppe
 
 // Iterator returns an iterator over the mutable tree.
 // CONTRACT: no updates are made to the tree while an iterator is active.
-func (tree *MutableTree) Iterator(start, end []byte, ascending bool) (corestore.Iterator, error) {
+func (tree *MutableTree) Iterator(start, end []byte, ascending bool) (dbm.Iterator, error) {
 	if !tree.skipFastStorageUpgrade {
 		isFastCacheEnabled, err := tree.IsFastCacheEnabled()
 		if err != nil {
@@ -258,15 +251,15 @@ func (tree *MutableTree) set(key []byte, value []byte) (updated bool, err error)
 		return updated, fmt.Errorf("attempt to store nil value at key '%s'", key)
 	}
 
-	if tree.root == nil {
+	if tree.ImmutableTree.root == nil {
 		if !tree.skipFastStorageUpgrade {
 			tree.addUnsavedAddition(key, fastnode.NewNode(key, value, tree.version+1))
 		}
-		tree.root = NewNode(key, value)
+		tree.ImmutableTree.root = NewNode(key, value)
 		return updated, nil
 	}
 
-	tree.root, updated, err = tree.recursiveSet(tree.root, key, value)
+	tree.ImmutableTree.root, updated, err = tree.recursiveSet(tree.ImmutableTree.root, key, value)
 	return updated, err
 }
 
@@ -450,21 +443,26 @@ func (tree *MutableTree) LoadVersion(targetVersion int64) (int64, error) {
 		return 0, err
 	}
 
-	if uint64(firstVersion) > 0 && uint64(firstVersion) < tree.ndb.opts.InitialVersion { // nolint:gosec // the integer version is always positive
+	if firstVersion > 0 && firstVersion < int64(tree.ndb.opts.InitialVersion) {
 		return firstVersion, fmt.Errorf("initial version set to %v, but found earlier version %v",
 			tree.ndb.opts.InitialVersion, firstVersion)
 	}
 
-	ok, latestVersion, err := tree.ndb.getLatestVersion()
+	latestVersion, err := tree.ndb.getLatestVersion()
 	if err != nil {
 		return 0, err
+	}
+
+	if firstVersion > 0 && firstVersion < int64(tree.ndb.opts.InitialVersion) {
+		return latestVersion, fmt.Errorf("initial version set to %v, but found earlier version %v",
+			tree.ndb.opts.InitialVersion, firstVersion)
 	}
 
 	if latestVersion < targetVersion {
 		return latestVersion, fmt.Errorf("wanted to load target %d but only found up to %d", targetVersion, latestVersion)
 	}
 
-	if !ok {
+	if firstVersion == 0 {
 		if targetVersion <= 0 {
 			if !tree.skipFastStorageUpgrade {
 				tree.mtx.Lock()
@@ -514,7 +512,7 @@ func (tree *MutableTree) LoadVersion(targetVersion int64) (int64, error) {
 	return latestVersion, nil
 }
 
-// LoadVersionForOverwriting attempts to load a tree at a previously committed
+// loadVersionForOverwriting attempts to load a tree at a previously committed
 // version, or the latest version below it. Any versions greater than targetVersion will be deleted.
 func (tree *MutableTree) LoadVersionForOverwriting(targetVersion int64) error {
 	if _, err := tree.LoadVersion(targetVersion); err != nil {
@@ -579,6 +577,16 @@ func (tree *MutableTree) enableFastStorageAndCommitIfNotEnabled() (bool, error) 
 		if err := tree.ndb.DeleteFastNode(fastItr.Key()); err != nil {
 			return false, err
 		}
+		if deletedFastNodes%commitGap == 0 {
+			if err := tree.ndb.Commit(); err != nil {
+				return false, err
+			}
+		}
+	}
+	if deletedFastNodes%commitGap != 0 {
+		if err := tree.ndb.Commit(); err != nil {
+			return false, err
+		}
 	}
 
 	if err := tree.enableFastStorageAndCommit(); err != nil {
@@ -599,13 +607,19 @@ func (tree *MutableTree) enableFastStorageAndCommit() error {
 		if err = tree.ndb.SaveFastNodeNoCache(fastnode.NewNode(itr.Key(), itr.Value(), tree.version)); err != nil {
 			return err
 		}
+		if upgradedFastNodes%commitGap == 0 {
+			err := tree.ndb.Commit()
+			if err != nil {
+				return err
+			}
+		}
 	}
 
 	if err = itr.Error(); err != nil {
 		return err
 	}
 
-	_, latestVersion, err := tree.ndb.getLatestVersion()
+	latestVersion, err := tree.ndb.getLatestVersion()
 	if err != nil {
 		return err
 	}
@@ -671,7 +685,7 @@ func (tree *MutableTree) GetVersioned(key []byte, version int64) ([]byte, error)
 
 			if isFastCacheEnabled {
 				fastNode, _ := tree.ndb.GetFastNode(key)
-				if fastNode == nil && version == tree.ndb.getCachedLatestVersion() {
+				if fastNode == nil && version == tree.ndb.latestVersion {
 					return nil, nil
 				}
 
@@ -693,22 +707,11 @@ func (tree *MutableTree) GetVersioned(key []byte, version int64) ([]byte, error)
 	return nil, nil
 }
 
-// SetCommitting sets a flag to indicate that the tree is in the process of being saved.
-// This is used to prevent parallel writing from async pruning.
-func (tree *MutableTree) SetCommitting() {
-	tree.ndb.SetCommitting()
-}
-
-// UnsetCommitting unsets the flag to indicate that the tree is no longer in the process of being saved.
-func (tree *MutableTree) UnsetCommitting() {
-	tree.ndb.UnsetCommitting()
-}
-
 // SaveVersion saves a new tree version to disk, based on the current state of
 // the tree. Returns the hash and new version number.
 func (tree *MutableTree) SaveVersion() ([]byte, int64, error) {
+	isGenesis := (tree.version == 0)
 	version := tree.WorkingVersion()
-	tree.initialVersionSet = false
 
 	if tree.VersionExists(version) {
 		// If the version already exists, return an error as we're attempting to overwrite.
@@ -730,8 +733,8 @@ func (tree *MutableTree) SaveVersion() ([]byte, int64, error) {
 		if (existingRoot == nil && tree.root == nil) || (existingRoot != nil && bytes.Equal(existingRoot.hash, newHash)) { // TODO with WorkingHash
 			tree.version = version
 			tree.root = existingRoot
-			tree.ImmutableTree = tree.clone()
-			tree.lastSaved = tree.clone()
+			tree.ImmutableTree = tree.ImmutableTree.clone()
+			tree.lastSaved = tree.ImmutableTree.clone()
 			return newHash, version, nil
 		}
 
@@ -742,7 +745,7 @@ func (tree *MutableTree) SaveVersion() ([]byte, int64, error) {
 
 	// save new fast nodes
 	if !tree.skipFastStorageUpgrade {
-		if err := tree.saveFastNodeVersion(version); err != nil {
+		if err := tree.saveFastNodeVersion(version, isGenesis); err != nil {
 			return nil, version, err
 		}
 	}
@@ -781,8 +784,8 @@ func (tree *MutableTree) SaveVersion() ([]byte, int64, error) {
 	tree.version = version
 
 	// set new working tree
-	tree.ImmutableTree = tree.clone()
-	tree.lastSaved = tree.clone()
+	tree.ImmutableTree = tree.ImmutableTree.clone()
+	tree.lastSaved = tree.ImmutableTree.clone()
 	if !tree.skipFastStorageUpgrade {
 		tree.unsavedFastNodeAdditions = &sync.Map{}
 		tree.unsavedFastNodeRemovals = &sync.Map{}
@@ -791,8 +794,8 @@ func (tree *MutableTree) SaveVersion() ([]byte, int64, error) {
 	return tree.Hash(), version, nil
 }
 
-func (tree *MutableTree) saveFastNodeVersion(latestVersion int64) error {
-	if err := tree.saveFastNodeAdditions(); err != nil {
+func (tree *MutableTree) saveFastNodeVersion(latestVersion int64, isGenesis bool) error {
+	if err := tree.saveFastNodeAdditions(isGenesis); err != nil {
 		return err
 	}
 	if err := tree.saveFastNodeRemovals(); err != nil {
@@ -828,9 +831,9 @@ func (tree *MutableTree) addUnsavedAddition(key []byte, node *fastnode.Node) {
 	tree.unsavedFastNodeAdditions.Store(skey, node)
 }
 
-func (tree *MutableTree) saveFastNodeAdditions() error {
+func (tree *MutableTree) saveFastNodeAdditions(batchCommmit bool) error {
 	keysToSort := make([]string, 0)
-	tree.unsavedFastNodeAdditions.Range(func(k, _ interface{}) bool {
+	tree.unsavedFastNodeAdditions.Range(func(k, v interface{}) bool {
 		keysToSort = append(keysToSort, k.(string))
 		return true
 	})
@@ -840,6 +843,11 @@ func (tree *MutableTree) saveFastNodeAdditions() error {
 		val, _ := tree.unsavedFastNodeAdditions.Load(key)
 		if err := tree.ndb.SaveFastNode(val.(*fastnode.Node)); err != nil {
 			return err
+		}
+		if batchCommmit {
+			if err := tree.ndb.resetBatch(); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -854,7 +862,7 @@ func (tree *MutableTree) addUnsavedRemoval(key []byte) {
 
 func (tree *MutableTree) saveFastNodeRemovals() error {
 	keysToSort := make([]string, 0)
-	tree.unsavedFastNodeRemovals.Range(func(k, _ interface{}) bool {
+	tree.unsavedFastNodeRemovals.Range(func(k, v interface{}) bool {
 		keysToSort = append(keysToSort, k.(string))
 		return true
 	})
@@ -873,23 +881,12 @@ func (tree *MutableTree) saveFastNodeRemovals() error {
 // and is otherwise ignored.
 func (tree *MutableTree) SetInitialVersion(version uint64) {
 	tree.ndb.opts.InitialVersion = version
-	tree.initialVersionSet = true
 }
 
 // DeleteVersionsTo removes versions upto the given version from the MutableTree.
 // It will not block the SaveVersion() call, instead it will be queued and executed deferred.
 func (tree *MutableTree) DeleteVersionsTo(toVersion int64) error {
 	if err := tree.ndb.DeleteVersionsTo(toVersion); err != nil {
-		return err
-	}
-
-	return tree.ndb.Commit()
-}
-
-// DeleteVersionsFrom removes from the given version upwards from the MutableTree.
-// It will not block the SaveVersion() call, instead it will be queued and executed deferred.
-func (tree *MutableTree) DeleteVersionsFrom(fromVersion int64) error {
-	if err := tree.ndb.DeleteVersionsFrom(fromVersion); err != nil {
 		return err
 	}
 
@@ -960,7 +957,7 @@ func (tree *MutableTree) rotateLeft(node *Node) (*Node, error) {
 // TODO: optimize balance & rotate
 func (tree *MutableTree) balance(node *Node) (newSelf *Node, err error) {
 	if node.nodeKey != nil {
-		return nil, errors.New("unexpected balance() call on persisted node")
+		return nil, fmt.Errorf("unexpected balance() call on persisted node")
 	}
 	balance, err := node.calcBalance(tree.ImmutableTree)
 	if err != nil {
@@ -1084,7 +1081,7 @@ func (tree *MutableTree) saveNewNodes(version int64) error {
 func (tree *MutableTree) SaveChangeSet(cs *ChangeSet) (int64, error) {
 	// if the tree has uncommitted changes, return error
 	if tree.root != nil && tree.root.nodeKey == nil {
-		return 0, errors.New("cannot save changeset with uncommitted changes")
+		return 0, fmt.Errorf("cannot save changeset with uncommitted changes")
 	}
 	for _, pair := range cs.Pairs {
 		if pair.Delete {
@@ -1103,14 +1100,4 @@ func (tree *MutableTree) SaveChangeSet(cs *ChangeSet) (int64, error) {
 	}
 	_, version, err := tree.SaveVersion()
 	return version, err
-}
-
-// Close closes the tree.
-func (tree *MutableTree) Close() error {
-	tree.mtx.Lock()
-	defer tree.mtx.Unlock()
-
-	tree.ImmutableTree = nil
-	tree.lastSaved = nil
-	return tree.ndb.Close()
 }

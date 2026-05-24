@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"cosmossdk.io/core/store"
+	db "github.com/cosmos/cosmos-db"
 )
 
 // maxBatchSize is the maximum size of the import batch before flushing it to the database
@@ -24,10 +24,10 @@ var ErrNoImport = errors.New("no import in progress")
 type Importer struct {
 	tree      *MutableTree
 	version   int64
-	batch     store.Batch
+	batch     db.Batch
 	batchSize uint32
 	stack     []*Node
-	nonces    map[int64]uint32
+	nonces    []uint32
 
 	// inflightCommit tracks a batch commit, if any.
 	inflightCommit <-chan error
@@ -53,7 +53,7 @@ func newImporter(tree *MutableTree, version int64) (*Importer, error) {
 		version: version,
 		batch:   tree.ndb.db.NewBatch(),
 		stack:   make([]*Node, 0, 8),
-		nonces:  make(map[int64]uint32),
+		nonces:  make([]uint32, version+1),
 	}, nil
 }
 
@@ -92,7 +92,7 @@ func (i *Importer) writeNode(node *Node) error {
 		}
 		result := make(chan error)
 		i.inflightCommit = result
-		go func(batch store.Batch) {
+		go func(batch db.Batch) {
 			defer batch.Close()
 			result <- batch.Write()
 		}(i.batch)
@@ -130,9 +130,6 @@ func (i *Importer) Add(exportNode *ExportNode) error {
 	if exportNode.Version > i.version {
 		return fmt.Errorf("node version %v can't be greater than import version %v",
 			exportNode.Version, i.version)
-	}
-	if exportNode.Version < 0 {
-		return fmt.Errorf("node version %v can't be less than 0", exportNode.Version)
 	}
 
 	node := &Node{
@@ -216,17 +213,7 @@ func (i *Importer) Commit() error {
 			len(i.stack))
 	}
 
-	// Wait for previous batch.
-	var err error
-	if i.inflightCommit != nil {
-		err = <-i.inflightCommit
-		i.inflightCommit = nil
-	}
-	if err != nil {
-		return err
-	}
-
-	err = i.batch.WriteSync()
+	err := i.batch.WriteSync()
 	if err != nil {
 		return err
 	}

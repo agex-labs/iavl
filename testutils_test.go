@@ -9,10 +9,10 @@ import (
 	"sort"
 	"testing"
 
-	corestore "cosmossdk.io/core/store"
+	log "cosmossdk.io/log"
+	db "github.com/cosmos/cosmos-db"
 	"github.com/stretchr/testify/require"
 
-	dbm "github.com/cosmos/iavl/db"
 	"github.com/cosmos/iavl/internal/encoding"
 	iavlrand "github.com/cosmos/iavl/internal/rand"
 )
@@ -43,7 +43,7 @@ func b2i(bz []byte) int {
 
 // Construct a MutableTree
 func getTestTree(cacheSize int) *MutableTree {
-	return NewMutableTree(dbm.NewMemDB(), cacheSize, false, NewNopLogger())
+	return NewMutableTree(db.NewMemDB(), cacheSize, false, log.NewNopLogger())
 }
 
 // Convenience for a new node
@@ -283,9 +283,9 @@ func setupMirrorForIterator(t *testing.T, config *iteratorTestConfig, tree *Muta
 	return mirror
 }
 
-// assertIterator confirms that the iterator returns the expected values described by mirror in the same order.
+// assertIterator confirms that the iterator returns the expected values desribed by mirror in the same order.
 // mirror is a slice containing slices of the form [key, value]. In other words, key at index 0 and value at index 1.
-func assertIterator(t *testing.T, itr corestore.Iterator, mirror [][]string, ascending bool) {
+func assertIterator(t *testing.T, itr db.Iterator, mirror [][]string, ascending bool) {
 	startIdx, endIdx := 0, len(mirror)-1
 	increment := 1
 	mirrorIdx := startIdx
@@ -312,16 +312,17 @@ func assertIterator(t *testing.T, itr corestore.Iterator, mirror [][]string, asc
 }
 
 func BenchmarkImmutableAvlTreeMemDB(b *testing.B) {
-	db := dbm.NewMemDB()
+	db, err := db.NewDB("test", db.MemDBBackend, "")
+	require.NoError(b, err)
 	benchmarkImmutableAvlTreeWithDB(b, db)
 }
 
-func benchmarkImmutableAvlTreeWithDB(b *testing.B, db corestore.KVStoreWithBatch) {
+func benchmarkImmutableAvlTreeWithDB(b *testing.B, db db.DB) {
 	defer db.Close()
 
 	b.StopTimer()
 
-	t := NewMutableTree(db, 100000, false, NewNopLogger())
+	t := NewMutableTree(db, 100000, false, log.NewNopLogger())
 
 	value := []byte{}
 	for i := 0; i < 1000000; i++ {

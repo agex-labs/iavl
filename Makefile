@@ -13,9 +13,9 @@ all: lint test install
 
 install:
 ifeq ($(COLORS_ON),)
-	cd cmd && go mod tidy && go install ./iaviewer
+	go install ./cmd/iaviewer
 else
-	cd cmd && go mod tidy && go install $(CMDFLAGS) ./iaviewer
+	go install $(CMDFLAGS) ./cmd/iaviewer
 endif
 .PHONY: install
 
@@ -24,27 +24,29 @@ test-short:
 	@go test ./... $(LDFLAGS) -v --race --short
 .PHONY: test-short
 
-legacydump:
-	@cd cmd/legacydump && go build -o legacydump main.go
-
-test: legacydump
+test:
 	@echo "--> Running go test"
-	@go test ./... $(LDFLAGS) 
+	@go test ./... $(LDFLAGS) -v 
 .PHONY: test
+
+format:
+	find . -name '*.go' -type f -not -path "*.git*" -not -name '*.pb.go' -not -name '*pb_test.go' | xargs gofmt -w -s
+	find . -name '*.go' -type f -not -path "*.git*"  -not -name '*.pb.go' -not -name '*pb_test.go' | xargs goimports -format
+.PHONY: format
 
 # look into .golangci.yml for enabling / disabling linters
 golangci_lint_cmd=golangci-lint
-golangci_version=v2.1.6
+golangci_version=v1.51.2
 
 lint:
 	@echo "--> Running linter"
-	@go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(golangci_version)
+	@go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(golangci_version)
 	@$(golangci_lint_cmd) run --timeout=10m
 
 lint-fix:
 	@echo "--> Running linter"
-	@go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(golangci_version)
-	@$(golangci_lint_cmd) run --fix --issues-exit-code=0
+	@go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(golangci_version)
+	@$(golangci_lint_cmd) run --fix --out-format=tab --issues-exit-code=0
 
 # bench is the basic tests that shouldn't crash an aws instance
 bench:

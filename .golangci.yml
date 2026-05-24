@@ -1,15 +1,21 @@
-version: "2"
 run:
   tests: true
+  # timeout for analysis, e.g. 30s, 5m, default is 1m
+  timeout: 5m
+
 linters:
-  default: none
+  disable-all: true
   enable:
     - bodyclose
+    - depguard
     - dogsled
     - errcheck
+    - exportloopref
     - goconst
     - gocritic
+    - gofumpt
     - gosec
+    - gosimple
     - govet
     - ineffassign
     - misspell
@@ -18,56 +24,44 @@ linters:
     - prealloc
     - revive
     - staticcheck
+    - stylecheck
+    - typecheck
     - unconvert
     - unparam
     - unused
-  settings:
-    nolintlint:
-      require-explanation: false
-      require-specific: true
-  exclusions:
-    generated: lax
-    presets:
-      - comments
-      - common-false-positives
-      - legacy
-      - std-error-handling
-    rules:
-      - linters:
-          - gosec
-        text: Use of weak random number generator
-      - linters:
-          - golint
-        text: comment on exported var
-      - linters:
-          - golint
-        text: don't use an underscore in package name
-      - linters:
-          - nolintlint
-        text: should be written without leading space as
-      - linters:
-          - staticcheck
-        text: 'ST1003:'
-      - linters:
-          - staticcheck
-        text: 'ST1016:'
-      - linters:
-          - staticcheck
-        path: migrations
-        text: 'SA1019:'
-    paths:
-      - third_party$
-      - builtin$
-      - examples$
+
+linters-settings:
+  nolintlint:
+    allow-leading-space: true
+    require-explanation: false
+    require-specific: true
+
 issues:
+  exclude-rules:
+    - text: "Use of weak random number generator"
+      linters:
+        - gosec
+    - text: "comment on exported var"
+      linters:
+        - golint
+    - text: "don't use an underscore in package name"
+      linters:
+        - golint
+    - text: "should be written without leading space as"
+      linters:
+        - nolintlint
+    - text: "ST1003:"
+      linters:
+        - stylecheck
+    # FIXME: Disabled until golangci-lint updates stylecheck with this fix:
+    # https://github.com/dominikh/go-tools/issues/389
+    - text: "ST1016:"
+      linters:
+        - stylecheck
+    - path: "migrations"
+      text: "SA1019:"
+      linters:
+        - staticcheck
+
   max-issues-per-linter: 10000
   max-same-issues: 10000
-formatters:
-  enable:
-    - gofumpt
-  exclusions:
-    generated: lax
-    paths:
-      - third_party$
-      - builtin$
-      - examples$
